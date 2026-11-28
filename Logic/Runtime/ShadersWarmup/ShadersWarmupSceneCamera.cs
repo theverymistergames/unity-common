@@ -102,7 +102,11 @@ namespace MisterGames.Logic.ShadersWarmup {
             }
             finally {
                 // The player tier must not depend on how the warmup ended, cancellation included.
-                if (_restoreQualityTier) QualitySettings.SetQualityLevel(originalTier);
+                if (_restoreQualityTier) {
+                    int vSyncCount = QualitySettings.vSyncCount;
+                    QualitySettings.SetQualityLevel(originalTier);
+                    QualitySettings.vSyncCount = vSyncCount;
+                }
 
                 // Cancelled in the middle of the UI phase, one instance would stay enabled on top of the game.
                 SetUiInstancesActive(false);
@@ -121,7 +125,9 @@ namespace MisterGames.Logic.ShadersWarmup {
         }
 
         private async UniTask ApplyQualityTier(int tier, CancellationToken ct) {
+            int vSyncCount = QualitySettings.vSyncCount;
             QualitySettings.SetQualityLevel(tier);
+            QualitySettings.vSyncCount = vSyncCount;
 
             Debug.Log($"{nameof(ShadersWarmupSceneCamera)}: pass for quality tier [{tier}] {QualitySettings.names[tier]}.");
 

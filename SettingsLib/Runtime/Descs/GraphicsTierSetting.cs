@@ -89,7 +89,9 @@ namespace MisterGames.SettingsLib.Descs {
                 listener.Invoke(id, elementIndex);
             }
             
+            int vSyncCount = QualitySettings.vSyncCount;
             QualitySettings.SetQualityLevel(tierIndex, applyExpensiveChanges: true);
+            QualitySettings.vSyncCount = vSyncCount;
         }
 
         private string GetDefaultTier() {

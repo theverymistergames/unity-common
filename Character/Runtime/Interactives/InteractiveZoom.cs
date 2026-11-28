@@ -16,10 +16,11 @@ namespace MisterGames.Character.Interactives {
         [SerializeField] private InputActionRef _zoomInput;
         [SerializeField] private float _sensitivity = 1f;
         [SerializeField] private float _fovSmoothing = 10f;
+        [SerializeField] [Min(0f)] private float _cameraStateWeight = 1f;
         [SerializeField] private Vector2 _fovRange;
-        [SerializeField] private CameraContainer.FovMode _fovModifier = CameraContainer.FovMode.AdditiveOffset;
         
         [Header("Player Camera")]
+        [SerializeField] private CameraContainer.FovMode _fovModifier = CameraContainer.FovMode.AdditiveOffset;
         [SerializeField] private Vector2 _playerFovRange;
         [SerializeField] private Vector2 _playerAttachDistanceRange;
         [SerializeField] private float _playerAttachDistanceStart;
@@ -68,9 +69,16 @@ namespace MisterGames.Character.Interactives {
         }
 
         private void OnStartInteract(IInteractiveUser user) {
-            _playerFovOffset = 0f;
             _playerAttachDistance = _playerAttachDistanceStart;
             ActualizeSubscriptions();
+            _playerFovOffset = GetPlayerFovStart();
+        }
+
+        private float GetPlayerFovStart() {
+            return _fovModifier is CameraContainer.FovMode.AbsoluteValue or CameraContainer.FovMode.UpperLimit &&
+                   _cameraContainer != null
+                ? _cameraContainer.Camera.fieldOfView
+                : 0f;
         }
 
         private void OnStopInteract(IInteractiveUser user) {
@@ -151,7 +159,7 @@ namespace MisterGames.Character.Interactives {
             _playerFovOffset = Mathf.Lerp(_playerFovOffset, fovOffset, dt * _playerFovSmoothing);
             _playerAttachDistance = Mathf.Lerp(_playerAttachDistance, attachDistance, dt * _playerAttachSmoothing);
 
-            _cameraContainer.SetFov(_cameraStateId, 1f, _playerFovOffset, _fovModifier);
+            _cameraContainer.SetFov(_cameraStateId, _cameraStateWeight, _playerFovOffset, _fovModifier);
             _viewPipeline.ApplyAttachDistance(_playerAttachDistance);
         }
     }

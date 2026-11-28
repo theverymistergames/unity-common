@@ -177,14 +177,18 @@ namespace MisterGames.Character.Transport {
             SetupWheelsData();
             ResetWheelForces();
             AnimateWheels();
+
+            PlayerLoopStage.FixedUpdate.Subscribe(this);
         }
-        
+
+        void IActorComponent.OnDestroyed(IActor actor) {
+            PlayerLoopStage.FixedUpdate.Unsubscribe(this);
+        }
+
         private void OnEnable() {
             _enterTime = TimeSources.scaledTime;
             IsEntered = true;
             OnEnter.Invoke();
-            
-            PlayerLoopStage.FixedUpdate.Subscribe(this);
         }
 
         private void OnDisable() {
@@ -200,8 +204,6 @@ namespace MisterGames.Character.Transport {
             GasInput = 0f;
             ReverseInput = 0f;
             BrakeInput = 0f;
-            
-            PlayerLoopStage.FixedUpdate.Unsubscribe(this);
         }
 
         private void InitializeMass() {
@@ -252,6 +254,9 @@ namespace MisterGames.Character.Transport {
 
         void IUpdate.OnUpdate(float dt) {
             AnimateWheels();
+
+            if (!IsEntered) return;
+
             ReadPedalsInput();
             EnableBrakes(!IsIgnitionOn || BrakeInput > 0f);
             CheckIgnition();
