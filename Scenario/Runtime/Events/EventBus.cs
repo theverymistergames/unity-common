@@ -21,7 +21,7 @@ namespace MisterGames.Scenario.Events {
         
         private readonly HashSet<EventReference> _subIdEventSet = new();
         private readonly MultiValueDictionary<EventReference, object> _listenerTree = new();
-        private readonly MultiValueDictionary<Type, object> _streamMap = new();
+        private readonly MultiValueDictionary<(EventReference, Type), object> _streamMap = new();
         private readonly MultiValueDictionary<EventDomain, IEventDomainRunner> _domainRunnerMap = new();
 
         public void Dispose() {
@@ -54,51 +54,73 @@ namespace MisterGames.Scenario.Events {
             NotifyEventRaised(e);
         }
 
-        public void Raise<T>(EventReference e, T data, int add = 1) {
+        public void Publish<T>(EventReference e, T data) {
             if (!IsAllowedEventDomain(e.EventDomain)) return;
             
-            SetEventCount(e, RaisedEvents.GetValueOrDefault(e, 0) + add);
             NotifyEventRaised(e, data);
         }
 
-        public void SetCount<T>(EventReference e, T data, int count) {
-            if (!IsAllowedEventDomain(e.EventDomain)) return;
-            
-            SetEventCount(e, count);
-            NotifyEventRaised(e, data);
-        }
-
-        public void RaiseGlobal<T>(T data) {
+        public void PublishGlobal<T>(T data) {
             NotifyEventRaised(GlobalEvent, data);
         }
 
-        public void AddStream<T>(IEventStream<T> stream) {
-            _streamMap.AddValue(typeof(T), stream);
+        public void AddStreamGlobal<T>(IEventStreamWriter<T> streamWriter) {
+            var key = (GlobalEvent, typeof(T));
             
-            if (EnableLogs) Log($"added stream [{stream}] for data type {nameof(T)}");
-        }
-        
-        public void RemoveStream<T>(IEventStream<T> stream) {
-            _streamMap.RemoveValue(typeof(T), stream);
-            
-            if (EnableLogs) Log($"removed stream [{stream}] for data type {nameof(T)}");
+            if (!_streamMap.ContainsValue(key, streamWriter)) {
+                _streamMap.AddValue(key, streamWriter);
+                if (EnableLogs) Log($"added stream [{streamWriter}] for data type {nameof(T)}");
+            }
         }
 
-        public void RequestData<T>(T defaultValue = default) {
-            NotifyEventRaised(GlobalEvent, GetStreamData(defaultValue));
+        public void RemoveStreamGlobal<T>(IEventStreamWriter<T> streamWriter) {
+            if (_streamMap.RemoveValue((GlobalEvent, typeof(T)), streamWriter)) {
+                if (EnableLogs) Log($"removed stream [{streamWriter}] for data type {nameof(T)}");   
+            }
+        }
+
+        public T ReadStreamGlobal<T>(T defaultValue = default) {
+            return GetStreamData(GlobalEvent, defaultValue);
+        }
+
+        public void RequestStreamGlobal<T>(T defaultValue = default) {
+            NotifyEventRaised(GlobalEvent, GetStreamData(GlobalEvent, defaultValue));
+        }
+
+        public void AddStream<T>(EventReference e, IEventStreamWriter<T> streamWriter) {
+            var key = (e, typeof(T));
+            
+            if (!_streamMap.ContainsValue(key, streamWriter)) {
+                _streamMap.AddValue(key, streamWriter);
+                if (EnableLogs) Log($"added stream [{streamWriter}] for [{e}] with data type {nameof(T)}");
+            }
+        }
+
+        public void RemoveStream<T>(EventReference e, IEventStreamWriter<T> streamWriter) {
+            if (_streamMap.RemoveValue((e, typeof(T)), streamWriter)) {
+                if (EnableLogs) Log($"removed stream [{streamWriter}] for [{e}] with data type {nameof(T)}");   
+            }
+        }
+
+        public void RequestStream<T>(EventReference e, T defaultValue = default) {
+            NotifyEventRaised(e, GetStreamData(e, defaultValue));
         }
         
-        private T GetStreamData<T>(T value) {
-            var type = typeof(T);
-            int count = _streamMap.GetCount(type);
+        public T ReadStream<T>(EventReference e, T defaultValue = default) {
+            return GetStreamData(e, defaultValue);
+        }
+
+        private T GetStreamData<T>(EventReference e, T defaultValue = default) {
+            var key = (e, typeof(T));
+            int count = _streamMap.GetCount(key);
 
             for (int i = 0; i < count; i++) {
-                if (_streamMap.GetValueAt(type, i) is not IEventStream<T> stream) continue;
+                if (_streamMap.GetValueAt(key, i) is not IEventStreamWriter<T> stream) continue;
                 
-                stream.OnReadStream(ref value);
+                stream.OnWriteStream(ref defaultValue);
             }
             
-            return value;
+            return defaultValue;
         }
         
         public void ResetEventsOf(EventDomain eventDomain, bool notify) {
@@ -248,8 +270,9 @@ namespace MisterGames.Scenario.Events {
             UnsubscribeListener(e, listener);
         }
 
-        public void Subscribe<T>(EventReference e, IEventListener<T> listener) {
+        public void Subscribe<T>(EventReference e, IEventListener<T> listener, bool forceNotify = false) {
             SubscribeListener(e, listener);
+            if (forceNotify) RequestStream<T>(e);
         }
 
         public void Unsubscribe<T>(EventReference e, IEventListener<T> listener) {
@@ -274,7 +297,7 @@ namespace MisterGames.Scenario.Events {
         
         public void Subscribe<T>(IEventListener<T> listener, bool forceNotify = false) {
             SubscribeListener(GlobalEvent, listener);
-            if (forceNotify) RequestData<T>();
+            if (forceNotify) RequestStreamGlobal<T>();
         }
 
         public void Unsubscribe<T>(IEventListener<T> listener) {
@@ -283,7 +306,7 @@ namespace MisterGames.Scenario.Events {
 
         public void Subscribe<T>(Action<T> listener, bool forceNotify = false) {
             SubscribeListener(GlobalEvent, listener);
-            if (forceNotify) RequestData<T>();
+            if (forceNotify) RequestStreamGlobal<T>(default);
         }
 
         public void Unsubscribe<T>(Action<T> listener) {

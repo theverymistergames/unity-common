@@ -15,7 +15,7 @@ namespace MisterGames.Common.Audio {
         [Tooltip("Clips of the bank imported with " + nameof(LoadTime.AssetPreload) + " or " +
                  nameof(LoadTime.BankPreload) + ", collected by the search and the reimport buttons. " +
                  "The clips of the search folders that are not preloaded at all are not referenced by the bank.")]
-        [SerializeField] [ReadOnly] private AudioClip[] _preloadClips;
+        [SerializeField] [ReadOnly(isCollection: true)] private AudioClip[] _preloadClips;
 
         /// <summary>
         /// When the audio data of a clip is loaded into memory.

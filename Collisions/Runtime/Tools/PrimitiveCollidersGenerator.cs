@@ -26,7 +26,7 @@ namespace MisterGames.Collisions.Tools {
         [SerializeField] private bool _disableSourceMeshCollider = true;
 
         [Header("Created")]
-        [SerializeField] [ReadOnly] private List<Collider> _createdColliders = new();
+        [SerializeField] [ReadOnly(isCollection: true)] private List<Collider> _createdColliders = new();
 
         [System.Flags]
         private enum Shapes {

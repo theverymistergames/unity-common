@@ -6,11 +6,11 @@ namespace MisterGames.Common.Attributes {
 
         public readonly ReadOnlyMode mode;
 
-        public ReadOnlyAttribute(ReadOnlyMode mode) {
+        public ReadOnlyAttribute(ReadOnlyMode mode, bool isCollection = false) : base(isCollection) {
             this.mode = mode;
         }
 
-        public ReadOnlyAttribute() {
+        public ReadOnlyAttribute(bool isCollection = false) : base(isCollection) {
             mode = ReadOnlyMode.Always;
         }
     }

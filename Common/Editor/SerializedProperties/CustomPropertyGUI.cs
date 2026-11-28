@@ -21,8 +21,8 @@ namespace MisterGames.Common.Editor.SerializedProperties {
 			Attribute previousAttribute = null,
 			bool includeChildren = false
 		) {
-			var nextAttr = GetNextAttribute(fieldInfo, previousAttribute);
-			var propertyDrawer = GetCustomPropertyDrawerForProperty(fieldInfo, nextAttr);
+			var nextAttr = GetNextAttribute(property, fieldInfo, previousAttribute);
+			var propertyDrawer = GetCustomPropertyDrawerForProperty(property, fieldInfo, nextAttr);
 
 			if (propertyDrawer == null) {
 				EditorGUI.PropertyField(position, property, label, includeChildren);
@@ -39,15 +39,17 @@ namespace MisterGames.Common.Editor.SerializedProperties {
 			Attribute previousAttribute = null,
 			bool includeChildren = false
 		) {
-			var nextAttr = GetNextAttribute(fieldInfo, previousAttribute);
-			return GetCustomPropertyDrawerForProperty(fieldInfo, nextAttr)?.GetPropertyHeight(property, label)
+			var nextAttr = GetNextAttribute(property, fieldInfo, previousAttribute);
+			return GetCustomPropertyDrawerForProperty(property, fieldInfo, nextAttr)?.GetPropertyHeight(property, label)
 			       ?? EditorGUI.GetPropertyHeight(property, label, includeChildren);
 		}
 
-		public static PropertyDrawer GetCustomPropertyDrawerForProperty(FieldInfo fieldInfo, Attribute attr) {
+		public static PropertyDrawer GetCustomPropertyDrawerForProperty(SerializedProperty property, FieldInfo fieldInfo, Attribute attr) {
 			FieldTypeToPropertyDrawerInstanceMap ??= new Dictionary<Type, PropertyDrawer>();
 
 			while (true) {
+				if (attr == null && IsCollectionField(fieldInfo) && IsCollectionProperty(property)) return null;
+
 				var drawerTargetType = attr?.GetType() ?? fieldInfo?.FieldType;
 
 				if (drawerTargetType?.IsArray ?? false) {
@@ -70,7 +72,7 @@ namespace MisterGames.Common.Editor.SerializedProperties {
 				// Failed to instantiate drawer at first attempt and attribute is not null:
 				// trying to instantiate drawer with next attribute
 				if (drawer == null && attr != null) {
-					attr = GetNextAttribute(fieldInfo, attr);
+					attr = GetNextAttribute(property, fieldInfo, attr);
 					if (attr != null) continue;
 				}
 
@@ -103,6 +105,31 @@ namespace MisterGames.Common.Editor.SerializedProperties {
 			return 0 < nextAttributeIndex && nextAttributeIndex < attributes.Length
 				? (Attribute) attributes[nextAttributeIndex]
 				: null;
+		}
+
+		private static Attribute GetNextAttribute(SerializedProperty property, FieldInfo fieldInfo, Attribute attribute) {
+			var attr = GetNextAttribute(fieldInfo, attribute);
+
+			while (attr != null && !IsAppliedToProperty(property, fieldInfo, attr)) {
+				attr = GetNextAttribute(fieldInfo, attr);
+			}
+
+			return attr;
+		}
+
+		private static bool IsAppliedToProperty(SerializedProperty property, FieldInfo fieldInfo, Attribute attr) {
+			return attr is not PropertyAttribute propertyAttribute ||
+			       !IsCollectionField(fieldInfo) ||
+			       propertyAttribute.applyToCollection == IsCollectionProperty(property);
+		}
+
+		private static bool IsCollectionField(FieldInfo fieldInfo) {
+			var type = fieldInfo?.FieldType;
+			return type != null && (type.IsArray || type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>));
+		}
+
+		private static bool IsCollectionProperty(SerializedProperty property) {
+			return property.isArray && property.propertyType != SerializedPropertyType.String;
 		}
 
 		private static PropertyDrawer InstantiatePropertyDrawer(Type drawerType) {

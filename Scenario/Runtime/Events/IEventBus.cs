@@ -15,14 +15,18 @@ namespace MisterGames.Scenario.Events {
         void Raise(EventReference e, int add = 1);
         void SetCount(EventReference e, int count);
         
-        void Raise<T>(EventReference e, T data, int add = 1);
-        void SetCount<T>(EventReference e, T data, int count);
+        void Publish<T>(EventReference e, T data);
+        void PublishGlobal<T>(T data);
 
-        void RaiseGlobal<T>(T data);
-        
-        void AddStream<T>(IEventStream<T> stream);
-        void RemoveStream<T>(IEventStream<T> stream);
-        void RequestData<T>(T defaultValue = default);
+        void AddStreamGlobal<T>(IEventStreamWriter<T> streamWriter);
+        void RemoveStreamGlobal<T>(IEventStreamWriter<T> streamWriter);
+        void RequestStreamGlobal<T>(T defaultValue = default);
+        T ReadStreamGlobal<T>(T defaultValue = default);
+
+        void AddStream<T>(EventReference e, IEventStreamWriter<T> streamWriter);
+        void RemoveStream<T>(EventReference e, IEventStreamWriter<T> streamWriter);
+        void RequestStream<T>(EventReference e, T defaultValue = default);
+        T ReadStream<T>(EventReference e, T defaultValue = default);
         
         void ResetEventsOf(EventDomain eventDomain, bool notify);
         void ResetAllEvents(bool notify);
@@ -33,7 +37,7 @@ namespace MisterGames.Scenario.Events {
         void Subscribe(EventReference e, IEventListener listener);
         void Unsubscribe(EventReference e, IEventListener listener);
         
-        void Subscribe<T>(EventReference e, IEventListener<T> listener);
+        void Subscribe<T>(EventReference e, IEventListener<T> listener, bool forceNotify = false);
         void Unsubscribe<T>(EventReference e, IEventListener<T> listener);
         
         void Subscribe(EventReference e, Action listener);

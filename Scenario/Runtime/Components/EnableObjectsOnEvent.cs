@@ -1,4 +1,5 @@
-﻿using MisterGames.Common.Data;
+﻿using MisterGames.Common.Attributes;
+using MisterGames.Common.Data;
 using MisterGames.Common.GameObjects;
 using MisterGames.Scenario.Events;
 using UnityEngine;
@@ -8,8 +9,10 @@ namespace MisterGames.Scenario.Components {
     
     public sealed class EnableObjectsOnEvent : MonoBehaviour, IEventListener {
 
+        [FormerlySerializedAs("_objects")]
         [FormerlySerializedAs("_gameObjects")] 
-        [SerializeField] private Object[] _objects;
+        [SerializeField] private Object[] _enableObjects;
+        [SerializeField] private Object[] _disableObjects;
         
         [Header("Event")]
         [SerializeField] private EventReference _eventReference;
@@ -18,11 +21,9 @@ namespace MisterGames.Scenario.Components {
         
         [Header("Comparison")]
         [SerializeField] private CompareMode _compareMode;
-        
-        [Header("For equal or not equal comparisons")]
+        [VisibleIf(nameof(_compareMode), 1, CompareMode.LessOrEqual, isCollection: true)]
         [SerializeField] private int[] _values;
-        
-        [Header("For other comparisons")]
+        [VisibleIf(nameof(_compareMode), 1, CompareMode.Greater)]
         [SerializeField] private int _value = 1;
 
         private void Awake() {
@@ -39,10 +40,9 @@ namespace MisterGames.Scenario.Components {
 
         public void OnEventRaised(EventReference e) {
             bool isMatch = IsMatch(e.GetCount());
-
-            for (int i = 0; i < _objects.Length; i++) {
-                _objects[i].SetEnabled(isMatch);
-            }
+            
+            _enableObjects.SetEnabled(isMatch);
+            _disableObjects.SetEnabled(!isMatch);
             
             if (isMatch && _unsubscribeAfterMatch) _eventReference.Unsubscribe(this);
         }
@@ -61,7 +61,7 @@ namespace MisterGames.Scenario.Components {
 
 #if UNITY_EDITOR
         private void Reset() {
-            _objects = new[] { gameObject };
+            _enableObjects = new[] { gameObject };
         }
 #endif
     }

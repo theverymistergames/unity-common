@@ -33,7 +33,7 @@ namespace MisterGames.Character.View {
         [Header("Output Data")]
         [SerializeField] [ReadOnly] private float _duration;
         [SerializeField] [ReadOnly] private KeyFrame _offset;
-        [SerializeField] [ReadOnly] private List<KeyFrame> _keyFrames;
+        [SerializeField] [ReadOnly(isCollection: true)] private List<KeyFrame> _keyFrames;
         
         [Serializable]
         private struct KeyFrame {

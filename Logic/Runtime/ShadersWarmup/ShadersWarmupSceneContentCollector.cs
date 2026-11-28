@@ -21,14 +21,14 @@ namespace MisterGames.Logic.ShadersWarmup {
         [SerializeField] private List<GameObject> _prefabs;
 
         [Header("UI")]
-        [SerializeField] [ReadOnly] private List<GameObject> _uiInstances = new();
+        [SerializeField] [ReadOnly(isCollection: true)] private List<GameObject> _uiInstances = new();
         [SerializeField] [ReadOnly] private GameObject _uiCanvasRoot;
 
         [Header("Custom passes")]
-        [SerializeField] [ReadOnly] private List<CustomPassVolume> _customPassVolumes = new();
+        [SerializeField] [ReadOnly(isCollection: true)] private List<CustomPassVolume> _customPassVolumes = new();
 
         [Header("Volume profiles")]
-        [SerializeField] [ReadOnly] private List<VolumeProfile> _volumeProfiles = new();
+        [SerializeField] [ReadOnly(isCollection: true)] private List<VolumeProfile> _volumeProfiles = new();
 
         [Header("Materials")]
         [SerializeField] private string[] _decalShaderMarkers = { "Decal" };
@@ -55,7 +55,7 @@ namespace MisterGames.Logic.ShadersWarmup {
         [SerializeField] [Min(0f)] private float _noBoundsStep = 3f;
 
         [Header("Grid info")]
-        [SerializeField] [ReadOnly] private List<Bounds> _gridColumns = new();
+        [SerializeField] [ReadOnly(isCollection: true)] private List<Bounds> _gridColumns = new();
         [SerializeField] [ReadOnly] private bool _hasNoBoundsRow;
         [SerializeField] [ReadOnly] private Bounds _noBoundsRow;
 

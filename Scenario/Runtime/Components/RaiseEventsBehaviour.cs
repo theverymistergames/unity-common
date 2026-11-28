@@ -8,7 +8,7 @@ namespace MisterGames.Scenario.Components {
         
         [SerializeField] private EventReference _eventReference;
         [SerializeField] private Trigger _trigger;
-        [SerializeField] private RaiseMode _mode;
+        [SerializeField] private EventCountMode _mode;
         [SerializeField] private int _value = 1;
 
         private enum Trigger {
@@ -17,11 +17,6 @@ namespace MisterGames.Scenario.Components {
             OnDisable,
             OnStart,
             OnDestroy
-        }
-
-        private enum RaiseMode {
-            Add,
-            SetCount
         }
 
         private void Awake() {
@@ -45,17 +40,7 @@ namespace MisterGames.Scenario.Components {
         }
 
         private void Apply() {
-            switch (_mode) {
-                case RaiseMode.Add:
-                    _eventReference.Raise(_value);
-                    break;
-                case RaiseMode.SetCount:
-                    _eventReference.SetCount(_value);
-                    break;
-                
-                default:
-                    throw new ArgumentOutOfRangeException();
-            }
+            _eventReference.ChangeCount(_mode, _value);
         }
     }
     

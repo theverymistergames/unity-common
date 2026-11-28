@@ -71,8 +71,8 @@ namespace MisterGames.Logic.ShadersWarmup {
         // These are different objects, and warming up the first one does not help the second.
         // With this option the service takes the same assets through Addressables and warms them up instead.
         [SerializeField] private bool _useAddressablesForWarmup = true;
-        [SerializeField] [ReadOnly] private string[] _addressableShaderKeys = Array.Empty<string>();
-        [SerializeField] [ReadOnly] private string[] _addressableVisualEffectKeys = Array.Empty<string>();
+        [SerializeField] [ReadOnly(isCollection: true)] private string[] _addressableShaderKeys = Array.Empty<string>();
+        [SerializeField] [ReadOnly(isCollection: true)] private string[] _addressableVisualEffectKeys = Array.Empty<string>();
 
         private const string VisualEffectAssetFilter = "t:VisualEffectAsset";
 

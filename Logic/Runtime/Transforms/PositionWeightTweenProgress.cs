@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using MisterGames.Collisions.Rigidbodies;
 using MisterGames.Common.Attributes;
 using MisterGames.Common.Easing;
+using MisterGames.Common.Maths;
 using MisterGames.Common.Tick;
 using MisterGames.Common.Volumes;
 using MisterGames.Tweens;
@@ -17,6 +18,7 @@ namespace MisterGames.Logic.Transforms {
         [SerializeField] private WeightMode _weightMode = WeightMode.Average;
         [SerializeField] private float _weightMul = 1f;
         [SerializeField] private AnimationCurve _weightCurve = EasingType.Linear.ToAnimationCurve();
+        [SerializeField] [Range(0f, 1f)] private float _progressThreshold = 0.001f;
         [SerializeReference] [SubclassSelector] private ITweenProgressAction _action;
         
         private enum WeightMode {
@@ -28,7 +30,8 @@ namespace MisterGames.Logic.Transforms {
         public float WeightMul { get => _weightMul; set => _weightMul = value; }
 
         private readonly HashSet<Rigidbody> _rigidbodies = new();
-        
+        private float _lastWeight;
+
         private void OnEnable() {
             _triggerListenerForRigidbody.TriggerEnter += TriggerEnter;
             _triggerListenerForRigidbody.TriggerExit += TriggerExit;
@@ -67,10 +70,18 @@ namespace MisterGames.Logic.Transforms {
         }
 
         void IUpdate.OnUpdate(float dt) {
-            ApplyWeight(_weightMul * _weightCurve.Evaluate(GetWeight()));
+            float weight = _weightMul * _weightCurve.Evaluate(GetWeight());
+
+            if (weight <= 0f && _lastWeight > 0f ||
+                weight >= 1f && _lastWeight < 1f ||
+                !weight.IsNearlyEqual(_lastWeight, _progressThreshold)) 
+            {
+                ApplyWeight(weight);
+            }
         }
 
         private void ApplyWeight(float weight) {
+            _lastWeight = weight;
             _action?.OnProgressUpdate(weight);
         }
 

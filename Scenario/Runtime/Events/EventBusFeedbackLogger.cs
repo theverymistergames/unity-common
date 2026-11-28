@@ -9,7 +9,7 @@ namespace MisterGames.Scenario.Events {
 
         [Tooltip("Domains to write. Empty means every domain.")]
         [SerializeField] private EventDomain[] _domains;
-        [Tooltip("Write events raised without a domain, the ones a RaiseGlobal call sends.")]
+        [Tooltip("Write events raised without a domain, the ones a PublishGlobal call sends.")]
         [SerializeField] private bool _writeGlobalEvents = true;
         [Tooltip("Time the same event is not written again for, in seconds. " +
                  "Zero writes every raise, which an event of a busy domain can turn into a flood.")]
