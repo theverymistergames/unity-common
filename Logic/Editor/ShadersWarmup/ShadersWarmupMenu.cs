@@ -13,7 +13,7 @@ namespace MisterGames.Logic.Editor.ShadersWarmup {
 
             // New variants bring new shaders: keys are collected right away, otherwise warmup takes them
             // by a direct reference, that is not the copy the game renders with.
-            ShaderWarmupAddressableKeys.Collect(settings);
+            if (settings.UseAddressablesForWarmup) ShaderWarmupAddressableKeys.Collect(settings);
         }
     }
 

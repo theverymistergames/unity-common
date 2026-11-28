@@ -106,15 +106,11 @@ namespace MisterGames.Logic.ShadersWarmup {
 #if UNITY_EDITOR
             DecidePresentation(ShaderWarmupPresentation.Window);
             await LoadForEditor(_cts.Token);
-            return;
-#endif
-
-#if DEVELOPMENT_BUILD
+#elif DEVELOPMENT_BUILD
             await LoadForDevelopmentBuild(_cts.Token);
-            return;
-#endif
-
+#else
             await LoadForReleaseBuild(_cts.Token);
+#endif
         }
 
         public void NotifyShaderWarmupScenePassCompleted() {

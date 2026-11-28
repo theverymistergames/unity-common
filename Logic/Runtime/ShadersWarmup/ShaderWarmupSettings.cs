@@ -110,7 +110,6 @@ namespace MisterGames.Logic.ShadersWarmup {
 
 #if UNITY_EDITOR
         private const string ShaderFilter = "t:Shader";
-        private const string NameTagName = "Name";
         private const string LightModeTagName = "LightMode";
         private const string HiddenShaderPrefix = "Hidden/";
         private const string NoKeywordsMarker = "<no keywords>";
@@ -264,10 +263,12 @@ namespace MisterGames.Logic.ShadersWarmup {
             SaveReleaseCollection();
 
             Debug.Log($"{nameof(ShaderWarmupSettings)}: added {releaseCountAfter - releaseCountBefore} new variants " +
-                      $"to the release collection (total variants now is {releaseCountAfter}). {tracingReport} {playerLogReport} " +
-                      $"New variants bring new shaders: collect addressable keys again with " +
-                      $"MisterGames/Shaders Warmup, otherwise warmup takes them by direct reference, " +
-                      $"that is not the copy the game renders with.");
+                      $"to the release collection (total variants now is {releaseCountAfter}). {tracingReport} {playerLogReport}" +
+                      (_useAddressablesForWarmup
+                          ? " New variants bring new shaders: collect addressable keys again with " +
+                            "MisterGames/Shaders Warmup, otherwise warmup takes them by direct reference, " +
+                            "that is not the copy the game renders with."
+                          : string.Empty));
         }
 
         /// <summary>
@@ -323,7 +324,6 @@ namespace MisterGames.Logic.ShadersWarmup {
             }
 
             // ShaderTagId calls TagToID, so tags are created here and not in a field initializer.
-            var nameTag = new ShaderTagId(NameTagName);
             var lightModeTag = new ShaderTagId(LightModeTagName);
 
             var shaderCache = new Dictionary<string, Shader>(StringComparer.Ordinal);
@@ -351,7 +351,7 @@ namespace MisterGames.Logic.ShadersWarmup {
                     continue;
                 }
 
-                if (!TryResolvePass(shader, loggedVariant.passName, nameTag, lightModeTag, out var passId)) {
+                if (!TryResolvePass(shader, loggedVariant.passName, lightModeTag, out var passId)) {
                     missingPasses.Add($"{loggedVariant.shaderName} -> {loggedVariant.passName}");
                     continue;
                 }
@@ -379,7 +379,7 @@ namespace MisterGames.Logic.ShadersWarmup {
             }
 
             if (missingPasses.Count > 0) {
-                report += $" Passes not found by name (matched by Name and LightMode tags): " +
+                report += $" Passes not found (matched by pass name and LightMode tag): " +
                           $"{missingPasses.Count} ({FormatSample(missingPasses)}).";
             }
 
@@ -501,15 +501,13 @@ namespace MisterGames.Logic.ShadersWarmup {
         }
 
         /// <summary>
-        /// The log prints a pass name, and there is no direct "name to index" in the API. Lookup goes in three steps:
-        /// by the Name tag (ShaderLab puts the pass name there), then by the LightMode tag (in HDRP and Shader Graph
-        /// it matches the pass name), then by the index from an unnamed pass caption. The passes are separate so that
-        /// an exact name match does not lose to an accidental LightMode match.
+        /// The log prints a pass name, and there is no direct "name to index" in the runtime API. Lookup goes in three steps:
+        /// by the pass name from the editor shader data (the Name command of ShaderLab is not a pass tag), then by
+        /// the LightMode tag (in HDRP and Shader Graph it matches the pass name), then by the index from an unnamed
+        /// pass caption. The passes are separate so that an exact name match does not lose to an accidental LightMode match.
         /// </summary>
-        private static bool TryResolvePass(Shader shader, string passName, ShaderTagId nameTag, ShaderTagId lightModeTag,
-            out PassIdentifier passId)
-        {
-            if (TryResolvePassByTag(shader, passName, nameTag, out passId)) return true;
+        private static bool TryResolvePass(Shader shader, string passName, ShaderTagId lightModeTag, out PassIdentifier passId) {
+            if (TryResolvePassByName(shader, passName, out passId)) return true;
             if (TryResolvePassByTag(shader, passName, lightModeTag, out passId)) return true;
 
             var unnamedMatch = UnnamedPassRegex.Match(passName);
@@ -521,6 +519,29 @@ namespace MisterGames.Logic.ShadersWarmup {
             {
                 passId = new PassIdentifier(0u, (uint) passIndex);
                 return true;
+            }
+
+            passId = default;
+            return false;
+        }
+
+        private static bool TryResolvePassByName(Shader shader, string passName, out PassIdentifier passId) {
+            var shaderData = ShaderUtil.GetShaderData(shader);
+            int subshaderCount = shaderData != null ? Mathf.Min(shaderData.SubshaderCount, shader.subshaderCount) : 0;
+
+            for (int subshader = 0; subshader < subshaderCount; subshader++) {
+                var subshaderData = shaderData.GetSubshader(subshader);
+                int passCount = Mathf.Min(subshaderData.PassCount, shader.GetPassCountInSubshader(subshader));
+
+                for (int pass = 0; pass < passCount; pass++) {
+                    string dataPassName = subshaderData.GetPass(pass).Name;
+
+                    if (string.IsNullOrEmpty(dataPassName)) continue;
+                    if (!string.Equals(dataPassName, passName, StringComparison.OrdinalIgnoreCase)) continue;
+
+                    passId = new PassIdentifier((uint) subshader, (uint) pass);
+                    return true;
+                }
             }
 
             passId = default;
