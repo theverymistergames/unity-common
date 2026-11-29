@@ -39,6 +39,7 @@ namespace MisterGames.Common.Audio {
             public float weight;
             public float fadeIn;
             public float fadeOut;
+            public CancellationToken cancellationToken;
         }
 
         private sealed class MusicSettings {
@@ -131,17 +132,6 @@ namespace MisterGames.Common.Audio {
             return music.handle;
         }
 
-        public AudioHandle GetCurrentMusic(AudioMixerGroup mixerGroup) {
-            if (!TryGetMusicGroup(mixerGroup, out var musicGroup)) return AudioHandle.Invalid;
-
-            // A pending track is the music of the group already: it is started, and it is the one to become audible.
-            if (musicGroup.hasPendingMusic) return musicGroup.pendingMusic.handle;
-
-            return !musicGroup.fadeOutAll && musicGroup.queue.Count > 0
-                ? musicGroup.queue[^1].handle
-                : AudioHandle.Invalid;
-        }
-
         public void StopMusic(AudioMixerGroup mixerGroup, bool immediate = false) {
             if (!TryGetMusicGroup(mixerGroup, out var musicGroup)) return;
 
@@ -173,7 +163,7 @@ namespace MisterGames.Common.Audio {
 
             for (int i = queue.Count - 1; i >= 0; i--) {
                 var music = queue[i];
-                bool isCurrent = i == current;
+                bool isCurrent = i == current && !music.cancellationToken.IsCancellationRequested;
 
                 float fade = isCurrent ? music.fadeIn : music.fadeOut;
                 float step = fade > 0f ? dt / fade : 1f;
@@ -189,6 +179,10 @@ namespace MisterGames.Common.Audio {
                 }
 
                 queue[i] = music;
+            }
+
+            if (musicGroup.hasPendingMusic && musicGroup.pendingMusic.cancellationToken.IsCancellationRequested) {
+                ReleasePendingMusic(musicGroup);
             }
 
             if (!musicGroup.hasPendingMusic || queue.Count > 0) return;
@@ -220,7 +214,7 @@ namespace MisterGames.Common.Audio {
                 attenuationMul: 1f,
                 settings.mixerGroup,
                 options,
-                settings.cancellationToken
+                cancellationToken: default
             );
 
             if (paused) handle.Pause();
@@ -231,6 +225,7 @@ namespace MisterGames.Common.Audio {
                 weight = weight,
                 fadeIn = settings.fadeIn,
                 fadeOut = settings.fadeOut,
+                cancellationToken = settings.cancellationToken,
             };
         }
 

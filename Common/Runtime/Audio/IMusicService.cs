@@ -20,8 +20,6 @@ namespace MisterGames.Common.Audio {
             CancellationToken cancellationToken = default
         );
         
-        AudioHandle GetCurrentMusic(AudioMixerGroup mixerGroup);
-        
         void StopMusic(AudioMixerGroup mixerGroup, bool immediate = false);
         
         void StopAllMusic(bool immediate = false);

@@ -143,6 +143,32 @@ namespace MisterGames.Common.Audio {
         [SerializeField] private CustomPreset[] _customPresets = CustomPreset.Defaults;
         [SerializeField] private ClipPreset[] _clipPresets;
 
+        [Header("Channels")]
+        [SerializeField] private Channels _channels = Channels.Keep;
+        [SerializeField] private ChannelsOverride[] _channelsOverrides;
+
+        public enum Channels {
+            Keep,
+            Mono,
+            Stereo,
+        }
+
+        [Serializable]
+        public struct ChannelsOverride {
+
+            public Channels channels;
+            public DefaultAsset[] folders;
+            public AudioClip[] clips;
+
+            public bool Contains(string assetPath, AudioClip clip) {
+                for (int i = 0; i < clips?.Length; i++) {
+                    if (clips[i] == clip) return true;
+                }
+
+                return IsInFolders(assetPath, GetFolderPaths(folders));
+            }
+        }
+
         /// <summary>
         /// Audio clip import settings applied by <see cref="AudioBankPostprocessor"/> to the clips of the bank.
         /// </summary>
@@ -201,8 +227,8 @@ namespace MisterGames.Common.Audio {
             /// </summary>
             public static CustomPreset[] Defaults => new[] {
                 Create(0f, 1f, AudioClipLoadType.DecompressOnLoad, AudioCompressionFormat.PCM, LoadTime.BankPreload, loadInBackground: true),
-                Create(1f, 3f, AudioClipLoadType.DecompressOnLoad, AudioCompressionFormat.ADPCM, LoadTime.BankPreload, loadInBackground: true),
-                Create(3f, 10f, AudioClipLoadType.DecompressOnLoad, AudioCompressionFormat.Vorbis, LoadTime.BankPreload, loadInBackground: true),
+                Create(1f, 3f, AudioClipLoadType.CompressedInMemory, AudioCompressionFormat.ADPCM, LoadTime.BankPreload, loadInBackground: true),
+                Create(3f, 10f, AudioClipLoadType.CompressedInMemory, AudioCompressionFormat.Vorbis, LoadTime.BankPreload, loadInBackground: true),
                 Create(10f, 30f, AudioClipLoadType.CompressedInMemory, AudioCompressionFormat.Vorbis, LoadTime.BankPreload, loadInBackground: true),
                 Create(30f, 0f, AudioClipLoadType.Streaming, AudioCompressionFormat.Vorbis, LoadTime.NoPreload, loadInBackground: false),
             };
@@ -369,22 +395,25 @@ namespace MisterGames.Common.Audio {
                     if (clip == null) continue;
 
                     Preset preset;
+                    var presetBank = bank;
 
                     if (bank != null
                         ? !bank.TryGetPreset(assetPath, clip, out preset)
-                        : !TryGetPresetFromBanks(assetPath, clip, out preset))
+                        : !TryGetPresetFromBanks(assetPath, clip, out preset, out presetBank))
                     {
                         continue;
                     }
+
+                    var channels = presetBank.GetChannels(assetPath, clip);
 
                     // A clip that already matches its preset has nothing to gain from a reimport.
                     if (AssetImporter.GetAtPath(assetPath) is not AudioImporter importer ||
-                        !NeedsPreset(importer, preset))
+                        !NeedsPreset(importer, preset, channels))
                     {
                         continue;
                     }
 
-                    ApplyPreset(importer, preset);
+                    ApplyPreset(importer, preset, channels);
                     importers.Add(importer);
                 }
 
@@ -563,17 +592,26 @@ namespace MisterGames.Common.Audio {
             return true;
         }
 
-        private static bool NeedsPreset(AudioImporter importer, in Preset preset) {
+        private Channels GetChannels(string assetPath, AudioClip clip) {
+            for (int i = 0; i < _channelsOverrides?.Length; i++) {
+                if (_channelsOverrides[i].Contains(assetPath, clip)) return _channelsOverrides[i].channels;
+            }
+
+            return _channels;
+        }
+
+        private static bool NeedsPreset(AudioImporter importer, in Preset preset, Channels channels) {
             var sampleSettings = importer.defaultSampleSettings;
 
             return sampleSettings.loadType != preset.loadType ||
                    sampleSettings.compressionFormat != preset.compressionFormat ||
                    sampleSettings.preloadAudioData != preset.PreloadAudioData ||
                    importer.loadInBackground != preset.loadInBackground ||
-                   preset.quality.HasValue && !Mathf.Approximately(sampleSettings.quality, preset.quality.Value);
+                   preset.quality.HasValue && !Mathf.Approximately(sampleSettings.quality, preset.quality.Value) ||
+                   channels != Channels.Keep && importer.forceToMono != (channels == Channels.Mono);
         }
 
-        private static void ApplyPreset(AudioImporter importer, in Preset preset) {
+        private static void ApplyPreset(AudioImporter importer, in Preset preset, Channels channels) {
             var sampleSettings = importer.defaultSampleSettings;
 
             sampleSettings.loadType = preset.loadType;
@@ -583,6 +621,7 @@ namespace MisterGames.Common.Audio {
 
             importer.defaultSampleSettings = sampleSettings;
             importer.loadInBackground = preset.loadInBackground;
+            if (channels != Channels.Keep) importer.forceToMono = channels == Channels.Mono;
         }
 
         private static List<string> GetFolderPaths(DefaultAsset[] folders) {
@@ -641,14 +680,18 @@ namespace MisterGames.Common.Audio {
             return banks.Count > 0 ? _bankCache = banks.ToArray() : Array.Empty<AudioBank>();
         }
 
-        private static bool TryGetPresetFromBanks(string assetPath, AudioClip clip, out Preset preset) {
+        private static bool TryGetPresetFromBanks(string assetPath, AudioClip clip, out Preset preset, out AudioBank bank) {
             var banks = GetBanks();
 
             for (int i = 0; i < banks.Length; i++) {
-                if (banks[i] != null && banks[i].TryGetPreset(assetPath, clip, out preset)) return true;
+                if (banks[i] == null || !banks[i].TryGetPreset(assetPath, clip, out preset)) continue;
+
+                bank = banks[i];
+                return true;
             }
 
             preset = default;
+            bank = null;
             return false;
         }
 
