@@ -16,17 +16,18 @@ namespace MisterGames.Character.Interactives {
         [SerializeField] private InputActionRef _zoomInput;
         [SerializeField] private float _sensitivity = 1f;
         [SerializeField] private float _fovSmoothing = 10f;
-        [SerializeField] [Min(0f)] private float _cameraStateWeight = 1f;
         [SerializeField] private Vector2 _fovRange;
         
         [Header("Player Camera")]
+        [SerializeField] [Min(0f)] private float _cameraStateWeight = 1f;
         [SerializeField] private CameraContainer.FovMode _fovModifier = CameraContainer.FovMode.AdditiveOffset;
         [SerializeField] private Vector2 _playerFovRange;
         [SerializeField] private Vector2 _playerAttachDistanceRange;
         [SerializeField] private float _playerAttachDistanceStart;
         [SerializeField] [Min(0f)] private float _playerFovSmoothing = 5f;
         [SerializeField] [Min(0f)] private float _playerAttachSmoothing = 5f;
-        
+        [SerializeField] private bool _keepFovChangesOnStop;
+
         [Header("Visual")]
         [SerializeField] private Transform _visualRotation;
         [SerializeField] private Transform _visualTranslation;
@@ -116,7 +117,7 @@ namespace MisterGames.Character.Interactives {
             _inputAccum = Vector2.zero;
 
             if (_cameraContainer != null) {
-                _cameraContainer.RemoveState(_cameraStateId);
+                _cameraContainer.RemoveState(_cameraStateId, _keepFovChangesOnStop);
             }
         }
 
@@ -151,7 +152,9 @@ namespace MisterGames.Character.Interactives {
         }
 
         private void UpdatePlayerVisuals(float t, float dt) {
-            if (_viewPipeline == null || !_viewPipeline.IsAttached || _cameraContainer == null) return;
+            if (_viewPipeline == null || _cameraContainer == null || !_viewPipeline.IsAttached) {
+                return;
+            }
 
             float fovOffset = Mathf.Lerp(_playerFovRange.x, _playerFovRange.y, t);
             float attachDistance = Mathf.Lerp(_playerAttachDistanceRange.x, _playerAttachDistanceRange.y, t);
