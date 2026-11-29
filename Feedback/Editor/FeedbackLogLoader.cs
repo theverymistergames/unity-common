@@ -45,6 +45,7 @@ namespace MisterGames.Feedback.Editor {
         private const string CacheFile = "FeedbackLogs.json";
         private const string Range = "!A1:Z100000";
         private const string TimeFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+        private const double MaxCacheAgeDays = 30d;
 
         /// <summary>
         /// Columns of the table, in the order the Apps Script writes them.
@@ -183,9 +184,20 @@ namespace MisterGames.Feedback.Editor {
 
                 downloadedAt = cache.downloadedAt;
 
+                var minTime = DateTime.UtcNow.AddDays(-MaxCacheAgeDays);
+                var entries = new List<FeedbackLogEntry>(cache.entries.Length);
+
                 for (int i = 0; i < cache.entries.Length; i++) {
-                    cache.entries[i].ParseTime();
+                    var entry = cache.entries[i];
+                    entry.ParseTime();
+
+                    if (entry.time >= minTime) entries.Add(entry);
                 }
+
+                if (entries.Count == cache.entries.Length) return cache.entries;
+
+                cache.entries = entries.ToArray();
+                File.WriteAllText(path, JsonUtility.ToJson(cache));
 
                 return cache.entries;
             }
@@ -322,6 +334,14 @@ namespace MisterGames.Feedback.Editor {
 
                 case "device":
                     entry.device = value;
+                    break;
+
+                case "category":
+                    entry.category = value;
+                    break;
+
+                case "consentid":
+                    entry.consentId = value;
                     break;
 
                 case "timeutc":

@@ -21,7 +21,7 @@ namespace MisterGames.Feedback.Editor {
 
                 // Entries written before the player id was added to the payload are grouped by the device,
                 // so old rows of the table are still readable.
-                string playerKey = FirstNotEmpty(entry.playerId, entry.device, UnknownKey);
+                string playerKey = FirstNotEmpty(entry.playerId, entry.consentId, entry.device, UnknownKey);
                 string sessionKey = FirstNotEmpty(entry.sessionId, UnknownKey);
 
                 if (!playerMap.TryGetValue(playerKey, out var player)) {

@@ -34,7 +34,7 @@ namespace MisterGames.Scenario.Events {
         }
 
         private void OnEventRaised(EventReference e) {
-            if (!IsWritten(e)) return;
+            if (!IsWritten(e) || !FeedbackService.HasGamedataPermission()) return;
 
             float time = Time.realtimeSinceStartup;
             bool known = _entryMap.TryGetValue(e, out var entry);
@@ -48,7 +48,7 @@ namespace MisterGames.Scenario.Events {
             int skipped = known ? entry.skipped : 0;
             _entryMap[e] = new Entry { lastTime = time };
 
-            FeedbackService.Log(GetMessage(e, skipped));
+            FeedbackService.Log(FeedbackPermission.Gamedata, GetMessage(e, skipped));
         }
 
         private string GetMessage(EventReference e, int skipped) {

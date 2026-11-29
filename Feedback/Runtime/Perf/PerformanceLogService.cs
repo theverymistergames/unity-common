@@ -32,6 +32,7 @@ namespace MisterGames.Feedback.Perf {
         private float _timer;
         private bool _isEnabled;
         private bool _isSystemInfoLogged;
+        private bool _isSystemInfoSent;
 
         public void Initialize(PerformanceLogServiceConfig config) {
             _config = config;
@@ -43,6 +44,7 @@ namespace MisterGames.Feedback.Perf {
             _fpsSamplesSorted = new short[config.FpsSamplesCapacity];
             _timer = 0f;
             _isSystemInfoLogged = false;
+            _isSystemInfoSent = false;
 
             ResetFpsSamples();
 
@@ -60,7 +62,13 @@ namespace MisterGames.Feedback.Perf {
             if (!_isEnabled) return;
 
             UpdateFpsStats();
-            Log(GetPerformanceText());
+
+            if (_config.EnableLogs) Debug.Log(GetPerformanceText());
+
+            if (CanSendToFeedback()) {
+                TrySendSystemInfo();
+                FeedbackService.Log(FeedbackPermission.Diagnostics, GetPerformanceFeedbackText());
+            }
 
             if (_config.ResetFpsSamplesOnLog) ResetFpsSamples();
 
@@ -72,7 +80,9 @@ namespace MisterGames.Feedback.Perf {
             // the feedback service can be launched later in the same Awake pass.
             if (!_isSystemInfoLogged) {
                 _isSystemInfoLogged = true;
-                if (_config.LogSystemInfoOnStart) Log(GetSystemInfoText());
+
+                if (_config.LogSystemInfoOnStart && _config.EnableLogs) Debug.Log(GetSystemInfoText());
+                TrySendSystemInfo();
             }
 
             // Frames of a paused or an unfocused app are reported with zero dt and are not real frames.
@@ -193,9 +203,40 @@ namespace MisterGames.Feedback.Perf {
                    $"{sessionText} ";
         }
 
-        private void Log(string text) {
-            if (_config.EnableLogs) Debug.Log(text);
-            if (_config.SendToFeedback) FeedbackService.Log(text);
+        private bool CanSendToFeedback() {
+            return _config.SendToFeedback && FeedbackService.HasDiagnosticsPermission();
+        }
+
+        private void TrySendSystemInfo() {
+            if (_isSystemInfoSent || !_config.LogSystemInfoOnStart || !CanSendToFeedback()) return;
+
+            _isSystemInfoSent = true;
+            FeedbackService.Log(FeedbackPermission.Diagnostics, GetSystemInfoFeedbackText());
+        }
+
+        private static string GetSystemInfoFeedbackText() {
+            return $"{LogHeader}" + Environment.NewLine +
+                   $"CPU: {SystemInfo.processorType}" + Environment.NewLine +
+                   $"RAM: {SystemInfo.systemMemorySize} MB" + Environment.NewLine +
+                   $"Graphics API: {SystemInfo.graphicsDeviceVersion}" + Environment.NewLine +
+                   $"GPU: {SystemInfo.graphicsDeviceName}" + Environment.NewLine +
+                   $"VRAM: {SystemInfo.graphicsMemorySize} MB" + Environment.NewLine +
+                   $"OS: {SystemInfo.operatingSystem}";
+        }
+
+        private string GetPerformanceFeedbackText() {
+            int qualityLevel = QualitySettings.GetQualityLevel();
+            string[] qualityNames = QualitySettings.names;
+            string qualityName = qualityLevel >= 0 && qualityLevel < qualityNames.Length
+                ? qualityNames[qualityLevel]
+                : "unknown";
+
+            return $"{LogHeader}" + Environment.NewLine +
+                   $"FPS: {CurrentFps} current, {AverageFps} average, {OnePercentFps} 1% low, {Zero1PercentFps} 0.1% low" + Environment.NewLine +
+                   $"Memory: {GC.GetTotalMemory(false) / BytesInMb:0} MB managed heap, {SystemInfo.systemMemorySize} MB system" + Environment.NewLine +
+                   $"Quality: {qualityName}, level {qualityLevel}" + Environment.NewLine +
+                   $"Screen: {Screen.width}x{Screen.height}" + Environment.NewLine +
+                   $"Session: {Time.realtimeSinceStartup:0} s, active scene [{SceneManager.GetActiveScene().name}]";
         }
     }
 

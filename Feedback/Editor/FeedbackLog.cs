@@ -20,6 +20,8 @@ namespace MisterGames.Feedback.Editor {
         public string type;
         public string message;
         public string stack;
+        public string category;
+        public string consentId;
 
         [NonSerialized] public DateTime time;
 
