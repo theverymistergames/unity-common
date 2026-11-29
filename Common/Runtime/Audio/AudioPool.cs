@@ -735,19 +735,8 @@ namespace MisterGames.Common.Audio {
             source.loop = loop;
             source.spatialBlend = spatialBlend;
             source.outputAudioMixerGroup = mixerGroup;
-
-            if (clip != null && (clip.loadType == AudioClipLoadType.Streaming || clip.loadState != AudioDataLoadState.Loaded)) {
-                LogSyncClipLoad(clip, clipTime);
-            }
-
+            
             source.Play();
-        }
-
-        private static void LogSyncClipLoad(AudioClip clip, float clipTime) {
-            Debug.Log($"{nameof(AudioPool)}.Play: f {Time.frameCount}, " +
-                      $"clip [{clip.name}] is not in memory, play loads it on the main thread: " +
-                      $"load type {clip.loadType}, load state {clip.loadState}, preload {clip.preloadAudioData}, " +
-                      $"load in background {clip.loadInBackground}, start time {clipTime:0.###} of {clip.length:0.###} s.");
         }
 
         public AudioClip ShuffleClips(IReadOnlyList<AudioClip> clips) {
