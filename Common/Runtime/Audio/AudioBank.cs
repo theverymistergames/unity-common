@@ -144,11 +144,10 @@ namespace MisterGames.Common.Audio {
         [SerializeField] private ClipPreset[] _clipPresets;
 
         [Header("Channels")]
-        [SerializeField] private Channels _channels = Channels.Keep;
+        [SerializeField] private Channels _defaultChannels = Channels.Stereo;
         [SerializeField] private ChannelsOverride[] _channelsOverrides;
 
         public enum Channels {
-            Keep,
             Mono,
             Stereo,
         }
@@ -158,13 +157,8 @@ namespace MisterGames.Common.Audio {
 
             public Channels channels;
             public DefaultAsset[] folders;
-            public AudioClip[] clips;
 
-            public bool Contains(string assetPath, AudioClip clip) {
-                for (int i = 0; i < clips?.Length; i++) {
-                    if (clips[i] == clip) return true;
-                }
-
+            public bool Contains(string assetPath) {
                 return IsInFolders(assetPath, GetFolderPaths(folders));
             }
         }
@@ -277,6 +271,7 @@ namespace MisterGames.Common.Audio {
         }
 
         private const string AudioClipFilter = "t:AudioClip";
+        private const string NormalizeProperty = "m_Normalize";
 
         // Decompressed audio data is kept as 16 bit PCM samples.
         private const int PcmBytesPerSample = 2;
@@ -404,7 +399,7 @@ namespace MisterGames.Common.Audio {
                         continue;
                     }
 
-                    var channels = presetBank.GetChannels(assetPath, clip);
+                    var channels = presetBank.GetChannels(assetPath);
 
                     // A clip that already matches its preset has nothing to gain from a reimport.
                     if (AssetImporter.GetAtPath(assetPath) is not AudioImporter importer ||
@@ -592,12 +587,12 @@ namespace MisterGames.Common.Audio {
             return true;
         }
 
-        private Channels GetChannels(string assetPath, AudioClip clip) {
+        private Channels GetChannels(string assetPath) {
             for (int i = 0; i < _channelsOverrides?.Length; i++) {
-                if (_channelsOverrides[i].Contains(assetPath, clip)) return _channelsOverrides[i].channels;
+                if (_channelsOverrides[i].Contains(assetPath)) return _channelsOverrides[i].channels;
             }
 
-            return _channels;
+            return _defaultChannels;
         }
 
         private static bool NeedsPreset(AudioImporter importer, in Preset preset, Channels channels) {
@@ -608,7 +603,8 @@ namespace MisterGames.Common.Audio {
                    sampleSettings.preloadAudioData != preset.PreloadAudioData ||
                    importer.loadInBackground != preset.loadInBackground ||
                    preset.quality.HasValue && !Mathf.Approximately(sampleSettings.quality, preset.quality.Value) ||
-                   channels != Channels.Keep && importer.forceToMono != (channels == Channels.Mono);
+                   importer.forceToMono != (channels == Channels.Mono) ||
+                   channels == Channels.Mono && IsNormalized(importer);
         }
 
         private static void ApplyPreset(AudioImporter importer, in Preset preset, Channels channels) {
@@ -621,7 +617,22 @@ namespace MisterGames.Common.Audio {
 
             importer.defaultSampleSettings = sampleSettings;
             importer.loadInBackground = preset.loadInBackground;
-            if (channels != Channels.Keep) importer.forceToMono = channels == Channels.Mono;
+            importer.forceToMono = channels == Channels.Mono;
+            if (channels == Channels.Mono) SetNormalized(importer, false);
+        }
+
+        private static bool IsNormalized(AudioImporter importer) {
+            using var serializedObject = new SerializedObject(importer);
+            return serializedObject.FindProperty(NormalizeProperty) is { boolValue: true };
+        }
+
+        private static void SetNormalized(AudioImporter importer, bool normalize) {
+            using var serializedObject = new SerializedObject(importer);
+            var property = serializedObject.FindProperty(NormalizeProperty);
+            if (property == null) return;
+
+            property.boolValue = normalize;
+            serializedObject.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static List<string> GetFolderPaths(DefaultAsset[] folders) {

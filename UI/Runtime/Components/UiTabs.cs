@@ -8,6 +8,7 @@ using MisterGames.Common.GameObjects;
 using MisterGames.Common.Maths;
 using MisterGames.Common.Pooling;
 using MisterGames.Common.Service;
+using MisterGames.Common.Tick;
 using MisterGames.UI.Data;
 using MisterGames.UI.Navigation;
 using MisterGames.UI.Windows;
@@ -16,7 +17,7 @@ using UnityEngine.UI;
 
 namespace MisterGames.UI.Components {
     
-    public sealed class UiTabs : MonoBehaviour, IUiNavigationCallback {
+    public sealed class UiTabs : MonoBehaviour, IUiNavigationCallback, IUpdate {
         
         [Header("Tabs")]
         [SerializeField] private Transform _tabSelectionParent;
@@ -26,6 +27,8 @@ namespace MisterGames.UI.Components {
         [SerializeField] private FocusMode _focusMode = FocusMode.ButtonsOrOpenedTabWithButton;
         [VisibleIf(nameof(_focusMode), 0, CompareMode.Greater)]
         [SerializeField] [Range(0f, 1f)] private float _alpha = 0.25f;
+        [VisibleIf(nameof(_focusMode), 0, CompareMode.Greater)]
+        [SerializeField] [Min(0f)] private float _focusFadeDuration = 0.15f;
         
         [Header("Tab Selection")]
         [SerializeField] private Optional<UiElementState> _setupMinState = new(UiElementState.Hover, hasValue: false);
@@ -78,7 +81,7 @@ namespace MisterGames.UI.Components {
             _navigationService.OnSelectableChanged += OnSelectableChanged;
             
             OpenTab(0, selectButton: true);
-            CheckFocus();
+            CheckFocus(immediate: true);
         }
 
         private void OnDisable() {
@@ -90,6 +93,7 @@ namespace MisterGames.UI.Components {
             }
             
             _navigationService.OnSelectableChanged -= OnSelectableChanged;
+            PlayerLoopStage.UnscaledUpdate.Unsubscribe(this);
             
             if (_openedTab >= 0) {
                 ref var openedTab = ref _tabs[_openedTab];
@@ -129,7 +133,7 @@ namespace MisterGames.UI.Components {
         
         private void OnSelectableChanged(Selectable selectable, IUiWindow window) {
             CheckOpenedTab(selectable);
-            CheckFocus();
+            CheckFocus(immediate: false);
         }
 
         private void CheckOpenedTab(Selectable selectable) {
@@ -142,15 +146,34 @@ namespace MisterGames.UI.Components {
             }
         }
 
-        private void CheckFocus() {
+        private void CheckFocus(bool immediate) {
+            if (immediate || _focusFadeDuration <= 0f) {
+                PlayerLoopStage.UnscaledUpdate.Unsubscribe(this);
+                UpdateFocus(step: 1f);
+                return;
+            }
+            
+            PlayerLoopStage.UnscaledUpdate.Subscribe(this);
+        }
+
+        void IUpdate.OnUpdate(float dt) {
+            float step = _focusFadeDuration > 0f ? dt / _focusFadeDuration : 1f;
+            if (!UpdateFocus(step)) return;
+            
+            PlayerLoopStage.UnscaledUpdate.Unsubscribe(this);
+        }
+
+        private bool UpdateFocus(float step) {
+            bool done = true;
+            
             if (_focusMode == FocusMode.None) {
                 for (int i = 0; i < _tabs?.Length; i++) {
-                    SetFocusedState(_canvasGroupTabButtons[i], true);
-                    SetFocusedState(_canvasGroupTabContents[i], true);
+                    done &= SetFocusedState(_canvasGroupTabButtons[i], true, step);
+                    done &= SetFocusedState(_canvasGroupTabContents[i], true, step);
                 }
 
-                SetFocusedState(_canvasGroupTabSelection, true);
-                return;
+                done &= SetFocusedState(_canvasGroupTabSelection, true, step);
+                return done;
             }
             
             var currentSelected = _navigationService.CurrentSelectable;
@@ -177,17 +200,22 @@ namespace MisterGames.UI.Components {
                                          focusedButtonIndex < 0 && i == _openedTab && 
                                          ReferenceEquals(_navigationService.GetParentWindow(currentSelected), tab.window);
                 
-                SetFocusedState(_canvasGroupTabButtons[i], focusedTabButton);
-                SetFocusedState(_canvasGroupTabContents[i], focusedTabContent);
+                done &= SetFocusedState(_canvasGroupTabButtons[i], focusedTabButton, step);
+                done &= SetFocusedState(_canvasGroupTabContents[i], focusedTabContent, step);
 
-                if (_openedTab == i) SetFocusedState(_canvasGroupTabSelection, focusedTabButton);
+                if (_openedTab == i) done &= SetFocusedState(_canvasGroupTabSelection, focusedTabButton, step);
             }
+
+            return done;
         }
 
-        private void SetFocusedState(CanvasGroup canvasGroup, bool focused) {
-            if (canvasGroup == null) return;
+        private bool SetFocusedState(CanvasGroup canvasGroup, bool focused, float step) {
+            if (canvasGroup == null) return true;
+
+            float target = focused ? 1f : _alpha;
+            canvasGroup.alpha = Mathf.MoveTowards(canvasGroup.alpha, target, step);
             
-            canvasGroup.alpha = focused ? 1f : _alpha;
+            return canvasGroup.alpha.IsNearlyEqual(target);
         }
         
         public bool CanNavigateBack() {
@@ -313,7 +341,7 @@ namespace MisterGames.UI.Components {
             
             if (Application.isPlaying && _navigationService != null) {
                 FetchCanvasGroups();
-                CheckFocus();
+                CheckFocus(immediate: true);
             }
         }
 
