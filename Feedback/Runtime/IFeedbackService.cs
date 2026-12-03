@@ -1,12 +1,20 @@
+using System;
+
 namespace MisterGames.Feedback {
 
     public interface IFeedbackService {
+
+        event Action<string> OnDataRequestCodesChanged;
 
         FeedbackConsents Consents { get; }
 
         string PrivacyPolicyUrl { get; }
 
         string ContactEmail { get; }
+
+        bool IsCollectionAvailable { get; }
+
+        bool CanRequestDataDeletion { get; }
 
         /// <summary>
         /// Appends an entry into the send queue of the category. Can be called from any thread,

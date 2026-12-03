@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using Cysharp.Threading.Tasks;
+using MisterGames.Common.Async;
 using MisterGames.Common.Localization;
 using MisterGames.Common.Pooling;
 using MisterGames.Common.Service;
@@ -58,7 +59,9 @@ namespace MisterGames.UI.Components {
         private LocalizationKey _contentKey;
         private bool _canCloseOnNavigateBack;
         private int _navigateBackCallIndex = -1;
+        private float _autoCloseDuration;
         private UniTaskCompletionSource _closeSource;
+        private CancellationTokenSource _autoCloseCts;
 
         private void OnEnable() {
             GetLocalizationService().OnLocaleChanged += OnLocaleChanged;
@@ -75,6 +78,7 @@ namespace MisterGames.UI.Components {
         private void OnDisable() {
             // Dialog is disabled not by the close: complete the awaiters as well.
             CompleteClose();
+            AsyncExt.DisposeCts(ref _autoCloseCts);
             
             GetLocalizationService().OnLocaleChanged -= OnLocaleChanged;
             
@@ -113,6 +117,11 @@ namespace MisterGames.UI.Components {
         public IUiModalDialog SetBackNavigation(bool canCloseOnNavigateBack, int callButton = -1) {
             _canCloseOnNavigateBack = canCloseOnNavigateBack;
             _navigateBackCallIndex = callButton;
+            return this;
+        }
+
+        public IUiModalDialog SetAutoClose(float duration) {
+            _autoCloseDuration = duration;
             return this;
         }
 
@@ -165,10 +174,25 @@ namespace MisterGames.UI.Components {
             CompleteClose();
             _closeSource = new UniTaskCompletionSource();
             
+            _content.gameObject.SetActive(!_contentKey.IsNull());
+            _buttonsParent.gameObject.SetActive(_buttons.Count > 0);
+            
             gameObject.SetActive(true);
             
             Services.Get<IUiWindowService>()?.SetWindowState(_window, UiWindowState.Opened);
             Services.Get<IUiNavigationService>()?.AddTopLayerNavigationCallback(this);
+
+            if (_autoCloseDuration > 0f) {
+                AsyncExt.RecreateCts(ref _autoCloseCts);
+                AutoClose(_autoCloseDuration, _autoCloseCts.Token).Forget();
+            }
+        }
+
+        private async UniTaskVoid AutoClose(float duration, CancellationToken cancellationToken) {
+            await AsyncExt.DelayUnscaled(duration, cancellationToken);
+            if (cancellationToken.IsCancellationRequested) return;
+
+            Close();
         }
 
         public void Close() {
@@ -183,6 +207,8 @@ namespace MisterGames.UI.Components {
             _formatMap.Clear();
             _canCloseOnNavigateBack = false;
             _navigateBackCallIndex = -1;
+            _autoCloseDuration = 0f;
+            AsyncExt.DisposeCts(ref _autoCloseCts);
             
             Services.Get<IUiWindowService>()?.SetWindowState(_window, UiWindowState.Closed);
             Services.Get<IUiNavigationService>()?.RemoveTopLayerNavigationCallback(this);

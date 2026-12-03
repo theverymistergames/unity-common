@@ -3,7 +3,11 @@
     "rootNamespace": "MisterGames.Feedback",
     "references": [
         "GUID:0175294ec022c624cbe537915e3c9e71",
-        "GUID:f51ebe6a0ceec4240a699833d6309b23"
+        "GUID:f51ebe6a0ceec4240a699833d6309b23",
+        "GUID:fe25561d224ed4743af4c60938a59d0b",
+        "GUID:70ea675efa2644cef98c7ece24158333",
+        "GUID:5e0b455853cd340e0813387221dfd501",
+        "GUID:9173395a7ca2115d03db46a61c48244b"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],
@@ -12,6 +16,12 @@
     "precompiledReferences": [],
     "autoReferenced": true,
     "defineConstraints": [],
-    "versionDefines": [],
+    "versionDefines": [
+        {
+            "name": "com.redrock.analytics",
+            "expression": "",
+            "define": "MISTERGAMES_REDROCK"
+        }
+    ],
     "noEngineReferences": false
 }

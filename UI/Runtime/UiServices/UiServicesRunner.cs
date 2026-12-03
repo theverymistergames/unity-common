@@ -11,7 +11,7 @@ namespace MisterGames.UI.UiServices {
     public sealed class UiServicesRunner : MonoBehaviour {
         
         [SerializeField] private UiNavigationSettings _uiNavigationSettings;
-        [SerializeField] private UiModalDialog _defaultModalDialogPrefab;
+        [SerializeField] private UiModalDialogServiceConfig _modalDialogServiceConfig;
         
         private readonly UiWindowsService _windowService = new();
         private readonly UiNavigationService _navigationService = new();
@@ -26,7 +26,7 @@ namespace MisterGames.UI.UiServices {
             Services.Register<CanvasRegistry>(_canvasRegistry);
             Services.Register<IUiModalDialogService>(_uiModalDialogService);
             
-            _uiModalDialogService.Initialize(_defaultModalDialogPrefab);
+            _uiModalDialogService.Initialize(_modalDialogServiceConfig);
             _navigationService.Initialize(_windowService, _uiNavigationSettings);
             _cursorService.Initialize(Services.Get<IDeviceService>(), _windowService);
         }

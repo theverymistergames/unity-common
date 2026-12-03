@@ -37,6 +37,15 @@ namespace MisterGames.Common.Steam {
             return false;
 #endif
         }
+
+        public static bool TryGetIpCountry(out string country) {
+#if STEAMWORKS_NET && !DISABLESTEAMWORKS
+            country = SteamBootstrap.IsInitialized ? SteamUtils.GetIPCountry() : null;
+#else
+            country = null;
+#endif
+            return !string.IsNullOrEmpty(country);
+        }
     }
 
 }

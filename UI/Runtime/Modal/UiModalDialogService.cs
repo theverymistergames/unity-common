@@ -7,10 +7,10 @@ namespace MisterGames.UI.UiServices {
     
     public sealed class UiModalDialogService : IUiModalDialogService, IDisposable {
 
-        private UiModalDialog _defaultModalDialogPrefab;
+        private UiModalDialogServiceConfig _config;
         
-        public void Initialize(UiModalDialog defaultModalDialogPrefab) {
-            _defaultModalDialogPrefab = defaultModalDialogPrefab;
+        public void Initialize(UiModalDialogServiceConfig config) {
+            _config = config;
         }
 
         public void Dispose() {
@@ -27,7 +27,12 @@ namespace MisterGames.UI.UiServices {
         }
         
         public IUiModalDialog CreateModalDialogDefault(Canvas canvas) {
-            return CreateModalDialog(_defaultModalDialogPrefab, canvas);
+            return CreateModalDialog(_config.DefaultModalDialogPrefab, canvas);
+        }
+
+        public IUiModalDialog CreateModalDialogToast(Canvas canvas) {
+            var prefab = _config.ToastModalDialogPrefab;
+            return CreateModalDialog(prefab != null ? prefab : _config.DefaultModalDialogPrefab, canvas);
         }
     }
     

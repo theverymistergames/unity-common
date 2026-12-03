@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace MisterGames.Feedback {
 
-    public static class FeedbackSanitizer {
+    internal static class FeedbackSanitizer {
 
         private const string UrlMask = "<url>";
         private const string EmailMask = "<email>";

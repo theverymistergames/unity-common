@@ -53,7 +53,7 @@ namespace MisterGames.UI.Components {
         private IUiNavigationService _navigationService;
         private IUiWindowService _windowService;
 
-        private CancellationTokenSource _enableCts;
+        private CancellationTokenSource _destroyCts;
         private CanvasGroup[] _canvasGroupTabButtons;
         private CanvasGroup[] _canvasGroupTabContents;
         private RectTransform _tabSelectionInstance;
@@ -64,15 +64,19 @@ namespace MisterGames.UI.Components {
         private byte _selectOperationId;
         
         private void Awake() {
+            AsyncExt.RecreateCts(ref _destroyCts);
+            
             _navigationService = Services.Get<IUiNavigationService>();
             _windowService = Services.Get<IUiWindowService>();
             
             FetchCanvasGroups();
         }
 
+        private void OnDestroy() {
+            AsyncExt.DisposeCts(ref _destroyCts);
+        }
+
         private void OnEnable() {
-            AsyncExt.RecreateCts(ref _enableCts);
-            
             for (int i = 0; i < _tabs.Length; i++) {
                 ref var tab = ref _tabs[i];
                 tab.button.OnClicked += OnClicked;
@@ -85,8 +89,6 @@ namespace MisterGames.UI.Components {
         }
 
         private void OnDisable() {
-            AsyncExt.DisposeCts(ref _enableCts);
-            
             for (int i = 0; i < _tabs.Length; i++) {
                 ref var tab = ref _tabs[i];
                 tab.button.OnClicked -= OnClicked;
@@ -286,7 +288,7 @@ namespace MisterGames.UI.Components {
                 _navigationService.RemoveWindowNavigationCallback(tab.window, this);
             }
             
-            SetupTabSelection(index, _enableCts.Token).Forget();
+            SetupTabSelection(index, _destroyCts.Token).Forget();
         }
 
         private async UniTask SetupTabSelection(int index, CancellationToken cancellationToken) {

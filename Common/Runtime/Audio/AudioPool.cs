@@ -1660,8 +1660,6 @@ namespace MisterGames.Common.Audio {
                 float time = math.clamp(e.ClipTime, 0f, math.max(e.ClipLength - ClipRestartOffset, 0f));
                 bool streaming = e.Source.clip.loadType == AudioClipLoadType.Streaming;
 
-                LogSoundRestart(e, time, streaming);
-
                 e.Source.time = time;
                 e.Source.Play();
 
@@ -1677,12 +1675,6 @@ namespace MisterGames.Common.Audio {
 
             e.IsPausedByFocus = false;
             return true;
-        }
-
-        private static void LogSoundRestart(IAudioElement e, float time, bool streaming) {
-            Debug.Log($"{nameof(AudioPool)}.RestoreSound: f {Time.frameCount}, " +
-                      $"restart sound #{e.Id} [{e.Source.clip.name}], {(streaming ? "streaming, single attempt" : "retry until playing")}, " +
-                      $"time {time:0.###} of {e.ClipLength:0.###} s, loop {(e.AudioOptions & AudioOptions.Loop) != 0}.");
         }
 
         private void LogAudioEngineSuspended() {

@@ -27,6 +27,8 @@ namespace MisterGames.UI.Components {
         
         IUiModalDialog SetBackNavigation(bool canCloseOnNavigateBack, int callButton = -1);
         
+        IUiModalDialog SetAutoClose(float duration);
+        
         void Show();
         void Close();
 
