@@ -30,12 +30,14 @@ namespace MisterGames.Feedback {
             public readonly string timeUtc;
             public readonly int noticeVersion;
             public readonly string consentId;
+            public readonly bool isOutdated;
 
-            public Record(FeedbackPermissionState state, string timeUtc, int noticeVersion, string consentId) {
+            public Record(FeedbackPermissionState state, string timeUtc, int noticeVersion, string consentId, bool isOutdated = false) {
                 this.state = state;
                 this.timeUtc = timeUtc;
                 this.noticeVersion = noticeVersion;
                 this.consentId = consentId;
+                this.isOutdated = isOutdated;
             }
         }
 
@@ -84,6 +86,10 @@ namespace MisterGames.Feedback {
             return GetRecord(permission) is { state: FeedbackPermissionState.Granted } record &&
                    !string.IsNullOrEmpty(consentId) &&
                    record.consentId == consentId;
+        }
+
+        public bool IsOutdated(FeedbackPermission permission) {
+            return GetRecord(permission) is { isOutdated: true };
         }
 
         public FeedbackPermissionState GetState(FeedbackPermission permission) {
@@ -149,6 +155,24 @@ namespace MisterGames.Feedback {
             OnChanged.Invoke(permission, new Change(previous, record, receipt));
         }
 
+        public void Clear(FeedbackPermission permission) {
+            var settings = GetSettings(permission);
+            if (string.IsNullOrEmpty(settings.stateKey)) return;
+
+            var previous = GetRecord(permission);
+            var record = new Record(FeedbackPermissionState.Unknown, string.Empty, 0, string.Empty);
+
+            PlayerPrefs.DeleteKey(settings.stateKey);
+            PlayerPrefs.DeleteKey(settings.stateKey + TimeKeySuffix);
+            PlayerPrefs.DeleteKey(settings.stateKey + NoticeVersionKeySuffix);
+            PlayerPrefs.DeleteKey(settings.stateKey + ConsentIdKeySuffix);
+            PlayerPrefs.Save();
+
+            SetRecord(permission, record);
+
+            OnChanged.Invoke(permission, new Change(previous, record, receipt: null));
+        }
+
         public static string GetCategoryName(FeedbackPermission permission) {
             return permission switch {
                 FeedbackPermission.Diagnostics => "diagnostics",
@@ -170,7 +194,7 @@ namespace MisterGames.Feedback {
             bool isGrantedWithoutPeriod = state == FeedbackPermissionState.Granted && string.IsNullOrEmpty(consentId);
 
             return isOutdated || isGrantedWithoutPeriod
-                ? new Record(FeedbackPermissionState.Unknown, string.Empty, noticeVersion, string.Empty)
+                ? new Record(FeedbackPermissionState.Unknown, string.Empty, noticeVersion, string.Empty, isOutdated: true)
                 : new Record(state, time, noticeVersion, consentId);
         }
 
