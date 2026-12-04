@@ -42,6 +42,7 @@ namespace MisterGames.Feedback {
         public bool IsCollecting => _isCollectingRequested && !_isSdkStopped && RedRockAnalytics.IsInitialized;
         public bool HasPendingWork => false;
         public bool CanRequestDataDeletion => false;
+        public bool IsDataDeletionPending => false;
 
         public RedRockFeedbackSender(RedRockFeedbackBackend settings, Action<string> logInfo, Action<string> logWarning) {
             _settings = settings;

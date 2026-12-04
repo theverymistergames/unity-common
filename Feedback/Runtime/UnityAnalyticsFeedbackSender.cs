@@ -42,7 +42,8 @@ namespace MisterGames.Feedback {
 
         public bool IsCollecting => _initState == InitState.Initialized && IsConsentGranted();
         public bool CanRequestDataDeletion => true;
-        public bool HasPendingWork => _isDeletionRequested || _isCollectingRequested && !IsCollecting;
+        public bool IsDataDeletionPending => _isDeletionRequested || _initState == InitState.Initialized && IsDataDeletionInProgress();
+        public bool HasPendingWork => IsDataDeletionPending || _isCollectingRequested && !IsCollecting;
 
         private enum InitState {
             NotInitialized,

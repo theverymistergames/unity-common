@@ -43,6 +43,7 @@ namespace MisterGames.Feedback {
         private const string CountryKey = "MisterGames.Feedback.Country";
         private const string UsedBackendsKey = "MisterGames.Feedback.UsedBackends";
         private const string DataDeletedKey = "MisterGames.Feedback.DataDeleted";
+        private const string PendingDeletionsKey = "MisterGames.Feedback.PendingDeletions";
         private const char UsedBackendsSeparator = ';';
         private const string NoBackendName = "none";
 
@@ -65,6 +66,7 @@ namespace MisterGames.Feedback {
         private bool _isBackendResolved;
         private bool _isCountryOverridden;
         private bool _isDeletionRequestedBeforeResolve;
+        private bool _isSenderDeletionPending;
         private volatile bool _isCollectionAvailable = true;
         private volatile bool _isLoggingInternal;
         private string _lastDataRequestCodes = string.Empty;
@@ -240,7 +242,7 @@ namespace MisterGames.Feedback {
             }
 
             RequestDataDeletion();
-            RemoveUsedBackend(GetBackendId(_backend));
+            RemoveId(UsedBackendsKey, GetBackendId(_backend));
 
             PlayerPrefs.DeleteKey(CountryKey);
             PlayerPrefs.SetInt(DataDeletedKey, 1);
@@ -312,6 +314,7 @@ namespace MisterGames.Feedback {
 
             TryRememberCountry();
             ApplyCollecting();
+            ResumePendingDeletions();
 
             if (_isDeletionRequestedBeforeResolve) {
                 _isDeletionRequestedBeforeResolve = false;
@@ -404,7 +407,7 @@ namespace MisterGames.Feedback {
             if (_sender == null) return;
 
             bool collecting = HasAnyPermission();
-            if (collecting) AddUsedBackend(_backend.Id);
+            if (collecting) AddId(UsedBackendsKey, _backend.Id);
 
             _sender.SetCollecting(collecting);
         }
@@ -415,20 +418,45 @@ namespace MisterGames.Feedback {
                 return;
             }
 
-            _sender?.RequestDataDeletion();
-
             string currentId = GetBackendId(_backend);
-            var usedIds = GetUsedBackends();
+            var ids = GetIds(UsedBackendsKey);
 
-            for (int i = 0; i < usedIds.Count; i++) {
-                string id = usedIds[i];
-                if (id == currentId || HasDeletionSender(id)) continue;
+            if (_sender != null && !ids.Contains(currentId)) ids.Add(currentId);
+
+            AddIds(PendingDeletionsKey, ids);
+            RequestDataDeletion(ids);
+        }
+
+        private void ResumePendingDeletions() {
+            var ids = GetIds(PendingDeletionsKey);
+            if (ids.Count == 0) return;
+
+            LogInfo($"data deletion is not confirmed in backends [{string.Join(", ", ids)}], it is requested again.");
+            RequestDataDeletion(ids);
+        }
+
+        private void RequestDataDeletion(List<string> ids) {
+            string currentId = GetBackendId(_backend);
+
+            for (int i = 0; i < ids.Count; i++) {
+                string id = ids[i];
+
+                if (id == currentId) {
+                    if (_sender == null) continue;
+
+                    _sender.RequestDataDeletion();
+                    _isSenderDeletionPending = true;
+                    continue;
+                }
+
+                if (HasDeletionSender(id)) continue;
 
                 var backend = FindBackend(id);
                 var sender = backend == null ? null : backend.CreateSender(LogInfo, LogWarning);
 
                 if (sender == null) {
-                    RemoveUsedBackend(id);
+                    RemoveId(UsedBackendsKey, id);
+                    RemoveId(PendingDeletionsKey, id);
                     LogWarning($"can not request data deletion in backend [{id}], it is not found in config.");
                     continue;
                 }
@@ -438,6 +466,19 @@ namespace MisterGames.Feedback {
 
                 LogInfo($"data deletion is requested in previously used backend [{id}].");
             }
+
+            CheckSenderDeletion();
+        }
+
+        private void CheckSenderDeletion() {
+            if (!_isSenderDeletionPending || _sender == null || _sender.IsDataDeletionPending) return;
+
+            _isSenderDeletionPending = false;
+
+            string id = GetBackendId(_backend);
+            RemoveId(PendingDeletionsKey, id);
+
+            LogInfo($"data deletion request is done in backend [{id}].");
         }
 
         private bool HasDeletionSender(string id) {
@@ -457,37 +498,52 @@ namespace MisterGames.Feedback {
 
                 sender.Dispose();
                 _deletionSenders.RemoveAt(i);
-                RemoveUsedBackend(id);
+                RemoveId(UsedBackendsKey, id);
+                RemoveId(PendingDeletionsKey, id);
+
+                LogInfo($"data deletion request is done in previously used backend [{id}].");
             }
         }
 
-        private static List<string> GetUsedBackends() {
-            string value = PlayerPrefs.GetString(UsedBackendsKey, string.Empty);
+        private static List<string> GetIds(string key) {
+            string value = PlayerPrefs.GetString(key, string.Empty);
             return new List<string>(value.Split(UsedBackendsSeparator, StringSplitOptions.RemoveEmptyEntries));
         }
 
-        private static void AddUsedBackend(string id) {
-            var ids = GetUsedBackends();
+        private static void AddIds(string key, List<string> added) {
+            var ids = GetIds(key);
+            int count = ids.Count;
+
+            for (int i = 0; i < added.Count; i++) {
+                if (!ids.Contains(added[i])) ids.Add(added[i]);
+            }
+
+            if (ids.Count != count) SaveIds(key, ids);
+        }
+
+        private static void AddId(string key, string id) {
+            var ids = GetIds(key);
             if (ids.Contains(id)) return;
 
             ids.Add(id);
-            SaveUsedBackends(ids);
+            SaveIds(key, ids);
         }
 
-        private static void RemoveUsedBackend(string id) {
-            var ids = GetUsedBackends();
-            if (ids.Remove(id)) SaveUsedBackends(ids);
+        private static void RemoveId(string key, string id) {
+            var ids = GetIds(key);
+            if (ids.Remove(id)) SaveIds(key, ids);
         }
 
-        private static void SaveUsedBackends(List<string> ids) {
-            if (ids.Count == 0) PlayerPrefs.DeleteKey(UsedBackendsKey);
-            else PlayerPrefs.SetString(UsedBackendsKey, string.Join(UsedBackendsSeparator, ids));
+        private static void SaveIds(string key, List<string> ids) {
+            if (ids.Count == 0) PlayerPrefs.DeleteKey(key);
+            else PlayerPrefs.SetString(key, string.Join(UsedBackendsSeparator, ids));
 
             PlayerPrefs.Save();
         }
 
         private void UpdateRunner() {
-            bool shouldRun = HasAnyPermission() || _sender is { HasPendingWork: true } || _deletionSenders.Count > 0;
+            bool shouldRun = HasAnyPermission() || _isSenderDeletionPending || _sender is { HasPendingWork: true } ||
+                             _deletionSenders.Count > 0;
 
             if (shouldRun && _cts == null) {
                 AsyncExt.RecreateCts(ref _cts);
@@ -502,6 +558,7 @@ namespace MisterGames.Feedback {
             while (!cancellationToken.IsCancellationRequested) {
                 EnsureBackend();
                 _sender?.Update();
+                CheckSenderDeletion();
                 UpdateDeletionSenders();
                 RecordQueues();
 

@@ -12,6 +12,8 @@ namespace MisterGames.Feedback {
 
         bool CanRequestDataDeletion { get; }
 
+        bool IsDataDeletionPending { get; }
+
         void SetCollecting(bool collecting);
 
         void Record(FeedbackEntry entry);

@@ -717,7 +717,9 @@ namespace MisterGames.Logic.ShadersWarmup {
                       $"+ vsync tolerance {vSyncToleranceSeconds * 1000f:0.0} ms, " +
                       $"{_cacheProbe}");
 
-            DecidePresentation(isWarm ? ShaderWarmupPresentation.Background : ShaderWarmupPresentation.Window);
+            DecidePresentation(isWarm && !_cacheProbe.IsFingerprintChanged
+                ? ShaderWarmupPresentation.Background
+                : ShaderWarmupPresentation.Window);
         }
 
         private static double MeasureFrameExcess(ref long frameStart, float allowanceSeconds) {

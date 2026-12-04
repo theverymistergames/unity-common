@@ -25,6 +25,7 @@ namespace MisterGames.Logic.ShadersWarmup {
         private float _fullRunStageSeconds = -1f;
 
         public bool HasMachineData { get; }
+        public bool IsFingerprintChanged { get; }
         public string CommitNote { get; private set; } = "not committed";
 
         public ShaderWarmupCacheProbe(string fingerprint, float minColdToWarmRatio, float warmStageThresholdSeconds) {
@@ -36,6 +37,8 @@ namespace MisterGames.Logic.ShadersWarmup {
                 PlayerPrefs.GetString(FingerprintPrefsKey, string.Empty),
                 fingerprint,
                 StringComparison.Ordinal);
+
+            IsFingerprintChanged = !sameFingerprint;
 
             _storedColdStageSeconds = sameFingerprint ? ReadSeconds(ColdStageSecondsPrefsKey) : -1f;
             _storedWarmStageSeconds = sameFingerprint ? ReadSeconds(WarmStageSecondsPrefsKey) : -1f;
@@ -121,7 +124,8 @@ namespace MisterGames.Logic.ShadersWarmup {
         }
 
         public override string ToString() {
-            return $"stage {FormatMs(_measuredStageSeconds)}, warm cache {_isWarm} by {_decidedBy}; " +
+            return $"stage {FormatMs(_measuredStageSeconds)}, warm cache {_isWarm} by {_decidedBy}, " +
+                   $"fingerprint changed {IsFingerprintChanged}; " +
                    $"absolute threshold {FormatMs(_warmStageThresholdSeconds)}; " +
                    $"machine cold {FormatMs(_storedColdStageSeconds)}, warm {FormatMs(_storedWarmStageSeconds)}, " +
                    $"threshold {(HasMachineData ? FormatMs(MachineThresholdStageSeconds) : "-")}";
