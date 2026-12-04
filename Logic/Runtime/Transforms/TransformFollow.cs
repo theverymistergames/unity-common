@@ -19,11 +19,22 @@ namespace MisterGames.Logic.Transforms {
         [SerializeField] [Min(0f)] private float _positionSmoothing = 0f;
         [SerializeField] [Min(0f)] private float _rotationSmoothing = 0f;
 
+        private const float ConvergedSqrDistance = 0.00000001f;
+        private const float ConvergedDot = 0.9999999f;
+
+        private Vector3 _lastFollowPosition;
+        private Quaternion _lastFollowRotation;
+        private Vector3 _lastTargetPosition;
+        private Quaternion _lastTargetRotation;
+        private bool _hasLastState;
+        private bool _isConverged;
+
         private void OnEnable() {
 #if UNITY_EDITOR
             if (!Application.isPlaying) return;
 #endif
             
+            _hasLastState = false;
             _loop.Subscribe(this);
         }
 
@@ -56,7 +67,27 @@ namespace MisterGames.Logic.Transforms {
             var nextPos = pos.SmoothExpNonZero(targetPos, _positionSmoothing, dt);
             var nextRot = rot.SlerpNonZero(targetRot, _rotationSmoothing, dt);
             
+            if (_hasLastState && _isConverged &&
+                followPos.Equals(_lastFollowPosition) && followRot.Equals(_lastFollowRotation) &&
+                pos.Equals(_lastTargetPosition) && rot.Equals(_lastTargetRotation))
+            {
+                return;
+            }
+            
+            _isConverged = (nextPos - targetPos).sqrMagnitude <= ConvergedSqrDistance &&
+                           Mathf.Abs(Quaternion.Dot(nextRot, targetRot)) >= ConvergedDot;
+
+            if (_isConverged) {
+                nextPos = targetPos;
+                nextRot = targetRot;
+            }
+
             _target.SetPositionAndRotation(nextPos, nextRot);
+
+            _lastFollowPosition = followPos;
+            _lastFollowRotation = followRot;
+            _target.GetPositionAndRotation(out _lastTargetPosition, out _lastTargetRotation);
+            _hasLastState = true;
 
 #if UNITY_EDITOR
             if (pos != nextPos || rot != nextRot) EditorUtility.SetDirty(_target);

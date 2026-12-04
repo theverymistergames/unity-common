@@ -57,6 +57,8 @@ namespace MisterGames.Common.Pooling {
         
         void Release(GameObject instance);
         void Release(Component component);
+
+        void Prewarm(GameObject prefab, int count, int maxSize);
     }
     
 }

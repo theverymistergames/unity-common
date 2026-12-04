@@ -14,13 +14,18 @@ namespace MisterGames.Common.Pooling {
         private readonly Action<T> m_ActionOnRelease;
         private readonly Action<T> m_ActionOnDestroy;
         private readonly Func<T, bool> m_IsNull;
-        private readonly int m_MaxSize;
+        private int m_MaxSize;
         private readonly bool m_CollectionCheck; 
         private T m_FreshlyReleased;
       
         public int CountAll { get; private set; }
         public int CountActive => CountAll - CountInactive;
         public int CountInactive => m_List.Count + (m_IsNull(m_FreshlyReleased) ? 0 : 1);
+
+        public int MaxSize {
+            get => m_MaxSize;
+            set => m_MaxSize = Math.Max(1, value);
+        }
 
         public ObjectPoolAsync(
             Func<T, T> createFunc,
@@ -130,6 +135,16 @@ namespace MisterGames.Common.Pooling {
             }
         }
         
+        public void Add(T element) {
+            if (CountInactive >= m_MaxSize) {
+                m_ActionOnDestroy?.Invoke(element);
+                return;
+            }
+
+            ++CountAll;
+            m_List.Add(element);
+        }
+
         public void NotifyElementDestroyed() {
             if (CountAll > 0) --CountAll;
         }

@@ -55,6 +55,8 @@ namespace MisterGames.Common.Pooling {
             }
         }
 
+        private const int PrewarmBatchSize = 50;
+
         public static IPrefabPool Main { get; private set; }
         
         public Transform ActiveSceneRoot { get; private set; }
@@ -69,6 +71,7 @@ namespace MisterGames.Common.Pooling {
         private readonly List<EntityId> _destroyedInstancesBuffer = new();
         private readonly Dictionary<EntityId, IObjectPoolAsync<GameObject>> _poolMap = new();
         private readonly Dictionary<EntityId, AutoPoolUsage> _autoPoolUsageMap = new();
+        private readonly Dictionary<EntityId, int> _prewarmTargetMap = new();
         private readonly List<GameObject> _activeSceneRoots = new();
 
         private CancellationTokenSource _destroyCts;
@@ -206,6 +209,7 @@ namespace MisterGames.Common.Pooling {
                 pool.Clear();
             }
 
+            _prewarmTargetMap.Clear();
             _instanceToPrefabIdMap.Clear();
             _destroyedInstancesBuffer.Clear();
             _autoPoolUsageMap.Clear();
@@ -446,6 +450,51 @@ namespace MisterGames.Common.Pooling {
             ReleaseInternal(component.gameObject);
         }
         
+        public void Prewarm(GameObject prefab, int count, int maxSize) {
+            if (!_isEnabled || prefab == null) return;
+
+            var id = GetPoolId(prefab);
+            maxSize = Mathf.Max(maxSize, count, 1);
+
+            _autoPoolUsageMap.Remove(id);
+
+            if (_poolMap.TryGetValue(id, out var pool)) {
+                pool.MaxSize = Mathf.Max(pool.MaxSize, maxSize);
+            }
+            else {
+                pool = CreatePool(prefab, count, maxSize);
+                _poolMap[id] = pool;
+            }
+
+            bool isPrewarming = _prewarmTargetMap.TryGetValue(id, out int target);
+            _prewarmTargetMap[id] = Mathf.Max(target, count);
+
+            if (!isPrewarming) PrewarmPool(id, pool, prefab, _destroyCts.Token).Forget();
+        }
+
+        private async UniTaskVoid PrewarmPool(EntityId id, IObjectPoolAsync<GameObject> pool, GameObject prefab, CancellationToken cancellationToken) {
+            while (!cancellationToken.IsCancellationRequested &&
+                   _prewarmTargetMap.TryGetValue(id, out int target) &&
+                   pool.CountAll < target)
+            {
+                int count = Mathf.Min(PrewarmBatchSize, target - pool.CountAll);
+                var instances = await InstantiateAsync(prefab, count, _disabledRoot, Vector3.zero, Quaternion.identity);
+
+                if (cancellationToken.IsCancellationRequested) return;
+
+                for (int i = 0; i < instances.Length; i++) {
+                    instances[i].SetActive(false);
+                    pool.Add(instances[i]);
+                }
+            }
+
+            _prewarmTargetMap.Remove(id);
+
+#if UNITY_EDITOR
+            if (showDebugLogs) Log($"prewarmed pool for {prefab} {GetPoolInfo(id)}");
+#endif
+        }
+
         private GameObject GetInternal(
             GameObject prefab,
             Transform parent,

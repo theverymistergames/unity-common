@@ -31,6 +31,14 @@ namespace MisterGames.Logic.Transforms {
         [SerializeField] [HideInInspector] private float _initialDistance;
         [SerializeField] [HideInInspector] private int _stretchAxis;
 
+        private Vector3 _lastP0;
+        private Vector3 _lastP1;
+        private Quaternion _lastR0;
+        private Quaternion _lastR1;
+        private Vector3 _lastTargetPosition;
+        private Quaternion _lastTargetRotation;
+        private bool _hasLastState;
+
         private enum StretchMode {
             None,
             LongAxis,
@@ -50,6 +58,7 @@ namespace MisterGames.Logic.Transforms {
             if (!Application.isPlaying) return;
 #endif
             
+            _hasLastState = false;
             PlayerLoopStage.LateUpdate.Subscribe(this);
         }
 
@@ -64,8 +73,23 @@ namespace MisterGames.Logic.Transforms {
         void IUpdate.OnUpdate(float dt) {
             _p0.GetPositionAndRotation(out var p0, out var r0);
             _p1.GetPositionAndRotation(out var p1, out var r1);
-            
+            _target.GetPositionAndRotation(out var targetPosition, out var targetRotation);
+
+            if (_hasLastState &&
+                p0.Equals(_lastP0) && r0.Equals(_lastR0) && p1.Equals(_lastP1) && r1.Equals(_lastR1) &&
+                targetPosition.Equals(_lastTargetPosition) && targetRotation.Equals(_lastTargetRotation))
+            {
+                return;
+            }
+
             SetPivotPoints(p0 + r0 * _p0Offset, p1 + r1 * _p1Offset, _pivot);
+
+            _lastP0 = p0;
+            _lastR0 = r0;
+            _lastP1 = p1;
+            _lastR1 = r1;
+            _target.GetPositionAndRotation(out _lastTargetPosition, out _lastTargetRotation);
+            _hasLastState = true;
         }
 
         private void SetupOriginPositions() {
