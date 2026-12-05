@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using MisterGames.Actors;
 using MisterGames.Common;
 using MisterGames.Common.Jobs;
+using MisterGames.Common.Maths;
 using MisterGames.Common.Tick;
 using MisterGames.Logic.Phys;
 using Unity.Burst;
@@ -65,9 +66,10 @@ namespace MisterGames.Logic.Water {
         }
         
         private readonly struct VolumeData {
-            
+
             public readonly float3 position;
             public readonly quaternion rotation;
+            public readonly quaternion inverseRotation;
             public readonly float3 size;
             public readonly float surfaceOffset;
             public readonly float forceMul;
@@ -75,6 +77,7 @@ namespace MisterGames.Logic.Water {
             public VolumeData(float3 position, quaternion rotation, float3 size, float surfaceOffset, float forceMul) {
                 this.position = position;
                 this.rotation = rotation;
+                this.inverseRotation = math.inverse(rotation);
                 this.size = size;
                 this.surfaceOffset = surfaceOffset;
                 this.forceMul = forceMul;
@@ -86,11 +89,30 @@ namespace MisterGames.Logic.Water {
             public readonly int rbId;
             public readonly int firstFloatingPointIndex;
             public readonly int floatingPointCount;
+            public readonly float3 centerOfMass;
 
-            public FloatingPointsPerRbData(int rbId, int firstFloatingPointIndex, int floatingPointCount) {
+            public FloatingPointsPerRbData(int rbId, int firstFloatingPointIndex, int floatingPointCount, float3 centerOfMass) {
                 this.rbId = rbId;
                 this.firstFloatingPointIndex = firstFloatingPointIndex;
                 this.floatingPointCount = floatingPointCount;
+                this.centerOfMass = centerOfMass;
+            }
+        }
+
+        private readonly struct RbForceData {
+
+            public readonly bool hasForce;
+            public readonly float mul;
+            public readonly float3 force;
+            public readonly float3 torque;
+            public readonly float3 baseForce;
+
+            public RbForceData(bool hasForce, float mul, float3 force, float3 torque, float3 baseForce) {
+                this.hasForce = hasForce;
+                this.mul = mul;
+                this.force = force;
+                this.torque = torque;
+                this.baseForce = baseForce;
             }
         }
 
@@ -99,11 +121,13 @@ namespace MisterGames.Logic.Water {
             public readonly float restTime;
             public readonly bool isAsleep;
             public readonly float3 force;
+            public readonly float buoyancy;
 
-            public SleepData(float restTime, bool isAsleep, float3 force) {
+            public SleepData(float restTime, bool isAsleep, float3 force, float buoyancy) {
                 this.restTime = restTime;
                 this.isAsleep = isAsleep;
                 this.force = force;
+                this.buoyancy = buoyancy;
             }
         }
 
@@ -181,6 +205,7 @@ namespace MisterGames.Logic.Water {
         
         private const float NoiseOffset = 100f;
         private const int RandomSeed = 1000;
+        private const int MaxFloatingPointsToRunOnMainThread = 64;
 
         private readonly Dictionary<int, int> _colliderToRbIdMap = new();
         private readonly Dictionary<int, int> _rbIdToColliderCountMap = new();
@@ -190,9 +215,16 @@ namespace MisterGames.Logic.Water {
         private readonly Dictionary<int, WaterClientData> _rbIdToWaterClientDataMap = new();
         private readonly Dictionary<int, int> _rbIdToVolumeCountMap = new();
         private readonly Dictionary<int, SleepData> _rbIdToSleepDataMap = new();
+        private readonly List<VolumeData> _lastVolumeData = new();
 
+        private Rigidbody[] _rbByIndex = Array.Empty<Rigidbody>();
         private NativeArray<VolumeData> _volumeDataArray;
+        private NativeArray<FloatingPointsPerRbData> _rbDataArray;
+        private NativeArray<FloatingData> _floatingDataArray;
+        private NativeArray<ForceData> _forceDataArray;
+        private NativeArray<RbForceData> _rbForceArray;
         private int _floatingPointsCount;
+        private bool _volumesChanged = true;
         
         private void OnEnable() {
             for (int i = 0; i < _predefinedVolumes.Length; i++) {
@@ -216,11 +248,37 @@ namespace MisterGames.Logic.Water {
             for (int i = 0; i < _predefinedVolumeClusters.Length; i++) {
                 RemoveVolumeCluster(_predefinedVolumeClusters[i]);
             }
-            
-            _volumeDataArray.Dispose();
+
+            _lastVolumeData.Clear();
+            _volumesChanged = true;
+            Array.Clear(_rbByIndex, 0, _rbByIndex.Length);
+
+            DisposeArrays();
+        }
+
+        private void DisposeArrays() {
+            DisposeArray(ref _volumeDataArray);
+            DisposeArray(ref _rbDataArray);
+            DisposeArray(ref _floatingDataArray);
+            DisposeArray(ref _forceDataArray);
+            DisposeArray(ref _rbForceArray);
+        }
+
+        private static void EnsureCapacity<T>(ref NativeArray<T> array, int count) where T : struct {
+            if (array.IsCreated && array.Length >= count) return;
+
+            DisposeArray(ref array);
+            array = new NativeArray<T>(math.ceilpow2(math.max(count, 1)), Allocator.Persistent, NativeArrayOptions.UninitializedMemory);
+        }
+
+        private static void DisposeArray<T>(ref NativeArray<T> array) where T : struct {
+            if (array.IsCreated) array.Dispose();
+            array = default;
         }
 
         private void OnDestroy() {
+            DisposeArrays();
+            
             _rbIdToSleepDataMap.Clear();
             _rbIdToWaterClientDataMap.Clear();
             _rbIdToIndexMap.Clear();
@@ -358,21 +416,20 @@ namespace MisterGames.Logic.Water {
         }
 
         void IUpdate.OnUpdate(float dt) {
-            CreateVolumeDataArray(out var volumeDataArray, out int volumeCount);
-            CreateFloatingData(out var rbDataArray, out int rbCount, out var floatingDataArray, out int floatingPointsCount);
+            CreateVolumeDataArray(out int volumeCount);
+            CreateFloatingData(out int rbCount, out int floatingPointsCount);
 
-            var forceDataArray = new NativeArray<ForceData>(floatingPointsCount, Allocator.TempJob);
-            var forceMulArray = new NativeArray<float>(rbCount, Allocator.TempJob);
-            var baseForceArray = new NativeArray<float3>(rbCount, Allocator.TempJob);
+            EnsureCapacity(ref _forceDataArray, floatingPointsCount);
+            EnsureCapacity(ref _rbForceArray, rbCount);
 
             float time = TimeSources.scaledTime;
-            
+
             var calculateForceJob = new CalculateForceJob {
-                floatingDataArray = floatingDataArray,
-                volumeDataArray = volumeDataArray,
+                floatingDataArray = _floatingDataArray,
+                volumeDataArray = _volumeDataArray,
                 volumeCount = volumeCount,
                 forceLevel = _forceLevelDecrease,
-                forceDataArray = forceDataArray,
+                forceDataArray = _forceDataArray,
                 torqueDeceleration = _torqueDeceleration,
                 buoyancyScalePositive = _buoyancyScalePositive,
                 buoyancyScaleNegative = _buoyancyScaleNegative,
@@ -383,54 +440,65 @@ namespace MisterGames.Logic.Water {
                 randomTorqueT = time * _randomTorqueSpeed,
             };
 
-            var calculateValidFloatingPointsCountJob = new CalculateValidFloatingPointsPerRbJob {
-                rbDataArray = rbDataArray,
-                forceDataArray = forceDataArray,
-                forceMulArray = forceMulArray,
-                baseForceArray = baseForceArray,
+            var calculateRbForceJob = new CalculateRbForceJob {
+                rbDataArray = _rbDataArray,
+                forceDataArray = _forceDataArray,
+                rbForceArray = _rbForceArray,
             };
 
-            var calculateForceJobHandle = calculateForceJob.Schedule(floatingPointsCount, JobExt.BatchFor(floatingPointsCount));
-            calculateValidFloatingPointsCountJob.Schedule(rbCount, JobExt.BatchFor(rbCount), calculateForceJobHandle).Complete();
-
-            var applyForceArray = new NativeArray<bool>(rbCount, Allocator.Temp);
-
-            for (int i = 0; i < rbCount; i++) {
-                var rbData = rbDataArray[i];
-                if (rbData.rbId == 0) continue;
-
-                var rb = _rbList[_rbIdToIndexMap[rbData.rbId]].rb;
-                applyForceArray[i] = UpdateSleepState(rbData.rbId, rb, baseForceArray[i], dt);
+            if (floatingPointsCount <= MaxFloatingPointsToRunOnMainThread) {
+                calculateForceJob.Run(floatingPointsCount);
+                calculateRbForceJob.Run(rbCount);
+            }
+            else {
+                var calculateForceJobHandle = calculateForceJob.Schedule(floatingPointsCount, JobExt.BatchFor(floatingPointsCount));
+                calculateRbForceJob.Schedule(rbCount, JobExt.BatchFor(rbCount), calculateForceJobHandle).Complete();
             }
 
-            for (int i = 0; i < forceDataArray.Length; i++) {
-                var forceData = forceDataArray[i];
-                if (forceData.rbId == 0 || !applyForceArray[forceData.rbIndex]) continue;
-                
-                var rb = _rbList[_rbIdToIndexMap[forceData.rbId]].rb;
-                float mul = forceMulArray[forceData.rbIndex];
-                
-                rb.AddForceAtPosition(mul * forceData.force, forceData.point, ForceMode.Acceleration);
-                rb.AddTorque(mul * forceData.torque, ForceMode.Acceleration);
-                
 #if UNITY_EDITOR
-                if (forceData.drawGizmos) {
-                    DebugExt.DrawLine(forceData.point, forceData.surfacePoint, Color.white);
-                    DebugExt.DrawRay(forceData.point, forceData.force * mul, Color.magenta);
-                }
+            var appliedArray = new NativeArray<bool>(rbCount, Allocator.Temp);
+#endif
+
+            for (int i = 0; i < rbCount; i++) {
+                var rbData = _rbDataArray[i];
+                if (rbData.rbId == 0) continue;
+
+                var rb = _rbByIndex[i];
+                var rbForce = _rbForceArray[i];
+
+                if (!UpdateSleepState(rbData.rbId, rb, rbForce.baseForce, dt) || !rbForce.hasForce) continue;
+
+                rb.AddForce(rbForce.force, ForceMode.Acceleration);
+                rb.AddTorque(rbForce.torque, ForceMode.Acceleration);
+
+#if UNITY_EDITOR
+                appliedArray[i] = true;
 #endif
             }
 
-            rbDataArray.Dispose();
-            volumeDataArray.Dispose();
-            floatingDataArray.Dispose();
-            forceMulArray.Dispose();
-            baseForceArray.Dispose();
-            applyForceArray.Dispose();
-            forceDataArray.Dispose();
+#if UNITY_EDITOR
+            DrawForceGizmos(_forceDataArray, floatingPointsCount, _rbForceArray, appliedArray);
+            appliedArray.Dispose();
+#endif
+
+            _volumesChanged = false;
 
             if (_rbList.Count == 0) PlayerLoopStage.FixedUpdate.Unsubscribe(this);
         }
+
+#if UNITY_EDITOR
+        private static void DrawForceGizmos(NativeArray<ForceData> forceDataArray, int forceDataCount, NativeArray<RbForceData> rbForceArray, NativeArray<bool> appliedArray) {
+            for (int i = 0; i < forceDataCount; i++) {
+                var forceData = forceDataArray[i];
+                if (forceData.rbId == 0 || !forceData.drawGizmos || !appliedArray[forceData.rbIndex]) continue;
+
+                float mul = rbForceArray[forceData.rbIndex].mul;
+
+                DebugExt.DrawLine(forceData.point, forceData.surfacePoint, Color.white);
+                DebugExt.DrawRay(forceData.point, forceData.force * mul, Color.magenta);
+            }
+        }
+#endif
 
         private bool UpdateSleepState(int rbId, Rigidbody rb, float3 baseForce, float dt) {
             var sleepData = _rbIdToSleepDataMap.GetValueOrDefault(rbId);
@@ -451,13 +519,27 @@ namespace MisterGames.Logic.Water {
             float restTime = isResting ? sleepData.restTime + dt : 0f;
 
             if (restTime < _sleepDelay) {
-                _rbIdToSleepDataMap[rbId] = new SleepData(restTime, isAsleep: false, default);
+                _rbIdToSleepDataMap[rbId] = new SleepData(restTime, isAsleep: false, default, buoyancy: 0f);
                 return true;
             }
 
             rb.Sleep();
-            _rbIdToSleepDataMap[rbId] = new SleepData(restTime, isAsleep: true, baseForce);
+            _rbIdToSleepDataMap[rbId] = new SleepData(restTime, isAsleep: true, baseForce, GetBuoyancy(rbId));
             return false;
+        }
+
+        private bool CanSkipSleepingRigidbody(int rbId, Rigidbody rb) {
+            return !_volumesChanged &&
+                   _rbIdToSleepDataMap.TryGetValue(rbId, out var sleepData) &&
+                   sleepData.isAsleep &&
+                   sleepData.buoyancy.IsNearlyEqual(GetBuoyancy(rbId)) &&
+                   rb.IsSleeping();
+        }
+
+        private float GetBuoyancy(int rbId) {
+            return _rbIdToWaterClientDataMap.TryGetValue(rbId, out var data) && data.isMainRigidbody
+                ? data.waterClient.Buoyancy
+                : _buoyancyDefault;
         }
 
         private void WakeUpSleepingRigidbodies() {
@@ -472,59 +554,97 @@ namespace MisterGames.Logic.Water {
             _rbIdToSleepDataMap.Clear();
         }
 
-        private void CreateVolumeDataArray(out NativeArray<VolumeData> volumeDataArray, out int count) {
+        private void CreateVolumeDataArray(out int count) {
             count = Volumes.Count;
-            
+
             int index = 0;
-            volumeDataArray = new NativeArray<VolumeData>(count, Allocator.TempJob);
-            
+            EnsureCapacity(ref _volumeDataArray, count);
+            var volumeDataArray = _volumeDataArray;
+            _volumesChanged |= count != _lastVolumeData.Count;
+
             foreach (var volume in Volumes) {
                 volume.GetBox(out var position, out var rotation, out var size);
-                
-                volumeDataArray[index++] = new VolumeData(
+
+                var data = new VolumeData(
                     position,
                     rotation,
                     size,
                     surfaceOffset: _surfaceOffset + volume.SurfaceOffset,
                     forceMul: _force * _forceSource switch {
                         ForceSource.Constant => 1f,
-                        ForceSource.UseGravityMagnitude => 
-                            CustomGravity.Main.TryGetGlobalGravity(position, out var g) 
-                                ? g.magnitude 
+                        ForceSource.UseGravityMagnitude =>
+                            CustomGravity.Main.TryGetGlobalGravity(position, out var g)
+                                ? g.magnitude
                                 : Physics.gravity.magnitude,
                         _ => throw new ArgumentOutOfRangeException()
                     }
                 );
+
+                if (index < _lastVolumeData.Count) {
+                    _volumesChanged |= !IsSameVolume(data, _lastVolumeData[index]);
+                    _lastVolumeData[index] = data;
+                }
+                else {
+                    _lastVolumeData.Add(data);
+                }
+
+                volumeDataArray[index++] = data;
             }
+
+            if (_lastVolumeData.Count > count) _lastVolumeData.RemoveRange(count, _lastVolumeData.Count - count);
         }
 
-        private void CreateFloatingData(
-            out NativeArray<FloatingPointsPerRbData> rbDataArray, out int validRbCount,
-            out NativeArray<FloatingData> floatingDataArray, out int floatingPointsCount) 
-        {
+        private static bool IsSameVolume(VolumeData a, VolumeData b) {
+            return IsSame(a.position, b.position) &&
+                   IsSame(a.rotation.value, b.rotation.value) &&
+                   IsSame(a.size, b.size) &&
+                   a.surfaceOffset.IsNearlyEqual(b.surfaceOffset) &&
+                   a.forceMul.IsNearlyEqual(b.forceMul);
+        }
+
+        private static bool IsSame(float3 a, float3 b) {
+            return a.x.IsNearlyEqual(b.x) && a.y.IsNearlyEqual(b.y) && a.z.IsNearlyEqual(b.z);
+        }
+
+        private static bool IsSame(float4 a, float4 b) {
+            return a.x.IsNearlyEqual(b.x) && a.y.IsNearlyEqual(b.y) && a.z.IsNearlyEqual(b.z) && a.w.IsNearlyEqual(b.w);
+        }
+
+        private void CreateFloatingData(out int processedRbCount, out int floatingPointsCount) {
             int rbCount = _rbList.Count;
-            
+
             floatingPointsCount = 0;
-            validRbCount = rbCount;
+            int validRbCount = rbCount;
             int rbIndexer = 0;
-            
-            rbDataArray = new NativeArray<FloatingPointsPerRbData>(rbCount, Allocator.TempJob);
-            floatingDataArray = new NativeArray<FloatingData>(_floatingPointsCount, Allocator.TempJob);
+
+            EnsureCapacity(ref _rbDataArray, rbCount);
+            EnsureCapacity(ref _floatingDataArray, _floatingPointsCount);
+
+            var rbDataArray = _rbDataArray;
+            var floatingDataArray = _floatingDataArray;
+
+            if (_rbByIndex.Length < rbCount) _rbByIndex = new Rigidbody[math.ceilpow2(rbCount)];
+            else Array.Clear(_rbByIndex, 0, _rbByIndex.Length);
 
             for (int i = rbCount - 1; i >= 0; i--) {
                 (int id, var rb) = _rbList[i];
-                
+
                 if (id != 0 && rb != null) {
-                    if (rb.isKinematic) continue;
+                    if (rb.isKinematic || CanSkipSleepingRigidbody(id, rb)) continue;
 
                     int rbIndex = rbIndexer++;
                     int firstPointIndex = floatingPointsCount;
-                    
+                    _rbByIndex[rbIndex] = rb;
+
                     float3 velocity = rb.linearVelocity;
                     float3 angularVelocity = rb.angularVelocity;
+                    float3 centerOfMass = rb.worldCenterOfMass;
                     
                     if (_rbIdToWaterClientDataMap.TryGetValue(id, out var data) && data.isMainRigidbody) {
-                        if (data.waterClient.IgnoreWaterZone) continue;
+                        if (data.waterClient.IgnoreWaterZone) {
+                            rbDataArray[rbIndex] = default;
+                            continue;
+                        }
 
                         int fpCount = data.waterClient.FloatingPointCount;
                         float buoyancy = data.waterClient.Buoyancy;
@@ -545,7 +665,7 @@ namespace MisterGames.Logic.Water {
                             );
                         }
                         
-                        rbDataArray[rbIndex] = new FloatingPointsPerRbData(id, firstPointIndex, fpCount);
+                        rbDataArray[rbIndex] = new FloatingPointsPerRbData(id, firstPointIndex, fpCount, centerOfMass);
                         continue;
                     }
                     
@@ -562,7 +682,7 @@ namespace MisterGames.Logic.Water {
 #endif
                     );
                     
-                    rbDataArray[rbIndex] = new FloatingPointsPerRbData(id, firstPointIndex, 1);
+                    rbDataArray[rbIndex] = new FloatingPointsPerRbData(id, firstPointIndex, 1, centerOfMass);
                     continue;
                 }
 
@@ -585,6 +705,7 @@ namespace MisterGames.Logic.Water {
             }
 
             _rbList.RemoveRange(validRbCount, rbCount - validRbCount);
+            processedRbCount = rbIndexer;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -631,7 +752,7 @@ namespace MisterGames.Logic.Water {
                 for (int i = 0; i < volumeCount; i++) {
                     var volumeData = volumeDataArray[i];
 
-                    var localPoint = math.mul(math.inverse(volumeData.rotation), point - volumeData.position);
+                    var localPoint = math.mul(volumeData.inverseRotation, point - volumeData.position);
                     var halfSize = volumeData.size * 0.5f;
 
                     if (localPoint.x < -halfSize.x || localPoint.x > halfSize.x ||
@@ -699,18 +820,19 @@ namespace MisterGames.Logic.Water {
         }
         
         [BurstCompile]
-        private struct CalculateValidFloatingPointsPerRbJob : IJobParallelFor {
-            
+        private struct CalculateRbForceJob : IJobParallelFor {
+
             [ReadOnly] public NativeArray<FloatingPointsPerRbData> rbDataArray;
             [ReadOnly] public NativeArray<ForceData> forceDataArray;
 
-            [WriteOnly] public NativeArray<float> forceMulArray;
-            [WriteOnly] public NativeArray<float3> baseForceArray;
+            [WriteOnly] public NativeArray<RbForceData> rbForceArray;
 
             public void Execute(int index) {
                 var data = rbDataArray[index];
                 int validFloatingPointsCount = 0;
                 float3 baseForce = default;
+                float3 force = default;
+                float3 torque = default;
 
                 for (int i = 0; i < data.floatingPointCount; i++) {
                     var forceData = forceDataArray[i + data.firstFloatingPointIndex];
@@ -718,12 +840,19 @@ namespace MisterGames.Logic.Water {
 
                     validFloatingPointsCount++;
                     baseForce += forceData.baseForce;
+                    force += forceData.force;
+                    torque += forceData.torque + math.cross(forceData.point - data.centerOfMass, forceData.force);
                 }
 
                 float mul = validFloatingPointsCount > 0 ? 1f / validFloatingPointsCount : 0f;
 
-                forceMulArray[index] = mul;
-                baseForceArray[index] = mul * baseForce;
+                rbForceArray[index] = new RbForceData(
+                    hasForce: validFloatingPointsCount > 0,
+                    mul,
+                    mul * force,
+                    mul * torque,
+                    mul * baseForce
+                );
             }
         }
         

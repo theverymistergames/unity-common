@@ -28,6 +28,9 @@ namespace MisterGames.Logic.Phys {
         void IUpdate.OnUpdate(float dt) {
             var targetRot = _initialRotation * Quaternion.FromToRotation(Vector3.down, _gravityProvider.GravityDirection);
             var currentRot = _transform.rotation;
+
+            if (Quaternion.Dot(currentRot, targetRot).Abs().IsNearlyEqual(1f)) return;
+
             var newRot = currentRot.SlerpNonZero(targetRot, _rotationSmoothing, dt);
 
             if (_rotateAroundPoint != null) {
