@@ -39,8 +39,6 @@ namespace MisterGames.Common.Rendering {
             Vector4,
         }
         
-        private static MaterialPropertyBlock _sharedMaterialPropertyBlock;
-        
         private void Awake() {
 #if UNITY_EDITOR
             if (_renderer == null) Debug.LogError($"{nameof(EnableGpuInstancing)}: mesh renderer is null on {gameObject.GetPathInScene()}.");
@@ -59,24 +57,14 @@ namespace MisterGames.Common.Rendering {
             }
 #endif
             
-            _sharedMaterialPropertyBlock ??= new MaterialPropertyBlock();
+            if (!HasOverrides()) return;
 
-            var block = _sharedMaterialPropertyBlock;
-
-            if (HasOverrides()) {
-                block = new MaterialPropertyBlock();
-                SetupProperties(block);
-            }
+            var block = new MaterialPropertyBlock();
+            SetupProperties(block);
 
             switch (_applyMode) {
                 case ApplyMode.OnlyFirstMaterial: {
                     _renderer.SetPropertyBlock(block, 0);
-
-                    int count = _renderer.sharedMaterials.Length;
-                    for (int j = 1; j < count; j++) {
-                        _renderer.SetPropertyBlock(_sharedMaterialPropertyBlock, j);
-                    }
-
                     break;
                 }
 
@@ -130,7 +118,17 @@ namespace MisterGames.Common.Rendering {
 
 #if UNITY_EDITOR
         private void OnValidate() {
+            ClearPropertyBlocks();
             SetupPropertyBlock();
+        }
+
+        private void ClearPropertyBlocks() {
+            if (_renderer == null) return;
+
+            int count = _renderer.sharedMaterials.Length;
+            for (int j = 0; j < count; j++) {
+                _renderer.SetPropertyBlock(null, j);
+            }
         }
 
         private void Reset() {

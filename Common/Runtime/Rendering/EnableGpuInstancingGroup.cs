@@ -47,21 +47,15 @@ namespace MisterGames.Common.Rendering {
             public T value;
         }
         
-        private static MaterialPropertyBlock _sharedMaterialPropertyBlock;
-        
         private void Awake() {
             SetupPropertyBlock();
         }
 
         private void SetupPropertyBlock() {
-            _sharedMaterialPropertyBlock ??= new MaterialPropertyBlock();
-            
-            var block = _sharedMaterialPropertyBlock;
+            if (!HasOverrides()) return;
 
-            if (HasOverrides()) {
-                block = new MaterialPropertyBlock();
-                SetupProperties(block);
-            }
+            var block = new MaterialPropertyBlock();
+            SetupProperties(block);
 
             switch (_applyMode) {
                 case ApplyMode.OnlyFirstMaterial:
@@ -74,13 +68,7 @@ namespace MisterGames.Common.Rendering {
                         }
 #endif
                         
-                        var renderer = _renderers[i];
-                        renderer.SetPropertyBlock(block, 0);
-                        
-                        int count = renderer.sharedMaterials.Length;
-                        for (int j = 1; j < count; j++) {
-                            renderer.SetPropertyBlock(_sharedMaterialPropertyBlock, j);
-                        }
+                        _renderers[i].SetPropertyBlock(block, 0);
                     }
                     break;
                 
@@ -154,7 +142,20 @@ namespace MisterGames.Common.Rendering {
         }
         
         private void OnValidate() {
+            ClearPropertyBlocks();
             SetupPropertyBlock();
+        }
+
+        private void ClearPropertyBlocks() {
+            for (int i = 0; i < _renderers?.Length; i++) {
+                var renderer = _renderers[i];
+                if (renderer == null) continue;
+
+                int count = renderer.sharedMaterials.Length;
+                for (int j = 0; j < count; j++) {
+                    renderer.SetPropertyBlock(null, j);
+                }
+            }
         }
 
         [Button(mode: ButtonAttribute.Mode.Editor)]
