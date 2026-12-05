@@ -13,6 +13,23 @@ namespace MisterGames.Common.Audio {
             set => _pool?.SetAudioHandleVolume(_id, value);
         }
         
+        internal bool Loop {
+            get => IsValid(out var e) && (e.AudioOptions & AudioOptions.Loop) != 0;
+            set {
+                if (!IsValid(out var e)) return;
+                e.AudioOptions = value ? e.AudioOptions | AudioOptions.Loop : e.AudioOptions & ~AudioOptions.Loop;
+                e.Source.loop = value;
+            }
+        }
+
+        internal bool IgnoreGlobalRelease {
+            get => IsValid(out var e) && (e.State & AudioElementState.IgnoreGlobalRelease) != 0;
+            set {
+                if (!IsValid(out var e)) return;
+                e.State = value ? e.State | AudioElementState.IgnoreGlobalRelease : e.State & ~AudioElementState.IgnoreGlobalRelease;
+            }
+        }
+
         public float FadeOut {
             get => IsValid(out var e) ? e.FadeOut : 0f;
             set { if (IsValid(out var e)) e.FadeOut = value; }
@@ -74,14 +91,14 @@ namespace MisterGames.Common.Audio {
         /// <summary>
         /// True while the sound is paused by <see cref="Pause"/>, and not by the pool itself.
         /// </summary>
-        public bool IsPaused => IsValid(out var e) && e.IsPausedExplicitly;
+        public bool IsPaused => IsValid(out var e) && (e.PauseState & PauseState.Explicitly) != 0;
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Play() {
             if (!IsValid(out var e)) return;
             
-            e.IsPausedExplicitly = false;
-            if (e.IsPausedByParent) return;
+            e.PauseState &= ~PauseState.Explicitly;
+            if ((e.PauseState & PauseState.ByParent) != 0) return;
 
             e.Source.UnPause();
             
@@ -94,7 +111,7 @@ namespace MisterGames.Common.Audio {
             if (!IsValid(out var e)) return;
             
             // Pool checks the flag to keep the sound paused and to tell its silence from the end of a clip.
-            e.IsPausedExplicitly = true;
+            e.PauseState |= PauseState.Explicitly;
             e.Source.Pause();
         }
         

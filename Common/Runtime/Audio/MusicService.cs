@@ -88,7 +88,7 @@ namespace MisterGames.Common.Audio {
             AudioMixerGroup mixerGroup,
             float fadeIn = -1f,
             float fadeOut = -1f,
-            bool waitForPreviousFadeOut = false,
+            MusicStartOptions startOptions = MusicStartOptions.StartImmediately,
             CancellationToken cancellationToken = default)
         {
             if (clip == null || _audioPool == null) {
@@ -111,7 +111,7 @@ namespace MisterGames.Common.Audio {
             var musicGroup = GetOrCreateMusicGroup(mixerGroup);
 
             // Music is already playing on the mixer group and must become silent before the new track is audible.
-            bool wait = waitForPreviousFadeOut && musicGroup.queue.Count > 0;
+            bool wait = startOptions != MusicStartOptions.StartImmediately && musicGroup.queue.Count > 0;
 
             // A track that was waiting for its turn never became audible, so it is dropped without a fade out.
             ReleasePendingMusic(musicGroup);
@@ -120,7 +120,9 @@ namespace MisterGames.Common.Audio {
             var music = StartTrack(_musicSettings, paused: wait);
 
             if (wait) {
-                musicGroup.fadeOutAll = true;
+                if (startOptions == MusicStartOptions.WaitPreviousEnd) StopLooping(musicGroup);
+                else musicGroup.fadeOutAll = true;
+                
                 musicGroup.hasPendingMusic = true;
                 musicGroup.pendingMusic = music;
             }
@@ -217,6 +219,7 @@ namespace MisterGames.Common.Audio {
                 cancellationToken: default
             );
 
+            handle.IgnoreGlobalRelease = true;
             if (paused) handle.Pause();
 
             return new Music {
@@ -227,6 +230,14 @@ namespace MisterGames.Common.Audio {
                 fadeOut = settings.fadeOut,
                 cancellationToken = settings.cancellationToken,
             };
+        }
+
+        private static void StopLooping(MusicGroup musicGroup) {
+            var queue = musicGroup.queue;
+
+            for (int i = 0; i < queue.Count; i++) {
+                queue[i].handle.Loop = false;
+            }
         }
 
         private static void ResumePendingMusic(MusicGroup musicGroup) {

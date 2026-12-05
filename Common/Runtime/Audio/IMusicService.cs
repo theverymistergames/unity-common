@@ -16,7 +16,7 @@ namespace MisterGames.Common.Audio {
             AudioMixerGroup mixerGroup,
             float fadeIn = -1f,
             float fadeOut = -1f,
-            bool waitForPreviousFadeOut = false,
+            MusicStartOptions startOptions = MusicStartOptions.StartImmediately,
             CancellationToken cancellationToken = default
         );
         

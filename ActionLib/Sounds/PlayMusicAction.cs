@@ -27,18 +27,21 @@ namespace MisterGames.ActionLib.Sounds {
         [Header("Fade")]
         [Min(-1f)] public float fadeIn = -1f;
         [Min(-1f)] public float fadeOut = -1f;
-        [Tooltip("Start the new music only after the music playing on the same mixer group " +
-                 "has faded out completely, instead of crossfading them")]
-        public bool waitForPreviousFadeOut = true;
+        public MusicStartOptions startOptions = MusicStartOptions.WaitPreviousFadeOut;
         
-        [Tooltip("Set to true to avoid stopping music when action is canceled")]
-        public bool useActorDestroyToken;
+        public CancellationTokenMode cancellationTokenMode;
         
         [Tooltip("Leave null to use default group")]
         public AudioMixerGroup mixerGroup;
 
         [Space]
         public AudioClip[] audioClipVariants;
+
+        public enum CancellationTokenMode {
+            ActionToken,
+            ActorToken,
+            NoneToken,
+        }
 
         public UniTask Apply(IActor context, CancellationToken cancellationToken = default) {
             PlayMusic(context, cancellationToken);
@@ -56,7 +59,12 @@ namespace MisterGames.ActionLib.Sounds {
             var clip = pool.ShuffleClips(audioClipVariants);
             if (clip == null) return default;
 
-            cancellationToken = useActorDestroyToken ? context.DestroyToken : cancellationToken;
+            cancellationToken = cancellationTokenMode switch {
+                CancellationTokenMode.ActionToken => cancellationToken,
+                CancellationTokenMode.ActorToken => context.DestroyToken,
+                CancellationTokenMode.NoneToken => CancellationToken.None,
+                _ => throw new ArgumentOutOfRangeException()
+            };
 
             return musicService.StartMusic(
                 clip,
@@ -68,7 +76,7 @@ namespace MisterGames.ActionLib.Sounds {
                 mixerGroup,
                 fadeIn,
                 fadeOut,
-                waitForPreviousFadeOut,
+                startOptions,
                 cancellationToken
             );
         }

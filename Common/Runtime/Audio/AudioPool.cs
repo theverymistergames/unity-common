@@ -422,7 +422,7 @@ namespace MisterGames.Common.Audio {
             audioElement.SpatialBlend = spatialBlend;
 
             if (fadeIn > 0f) {
-                int timeSource = affectedByTimeScale ? 0 : audioElement.IgnoreZeroTimescale ? 2 : 1;
+                int timeSource = affectedByTimeScale ? 0 : (audioElement.State & AudioElementState.IgnoreZeroTimescale) != 0 ? 2 : 1;
                 
                 _fadeInDataMap[id] = new FadeData(
                     _internalTime[timeSource], 
@@ -535,7 +535,7 @@ namespace MisterGames.Common.Audio {
             bool affectedByTimeScale = (options & AudioOptions.AffectedByTimeScale) != 0;
             
             if (fadeIn > 0f) {
-                int timeSource = affectedByTimeScale ? 0 : audioElement.IgnoreZeroTimescale ? 2 : 1;
+                int timeSource = affectedByTimeScale ? 0 : (audioElement.State & AudioElementState.IgnoreZeroTimescale) != 0 ? 2 : 1;
                 
                 _fadeInDataMap[id] = new FadeData(
                     _internalTime[timeSource], 
@@ -649,10 +649,17 @@ namespace MisterGames.Common.Audio {
         private void WriteMixerGroupFlags(IAudioElement e) {
             var mixerGroupId = e.MixerGroupId;
             
-            e.MixerGroupAffectedByVolumes = mixerGroupId == EntityId.None || 
-                                            _includeMixerGroupsForVolumesSet.Contains(mixerGroupId);
-            
-            e.IgnoreZeroTimescale = _ignoreZeroTimescaleForMixerGroupsSet.Contains(mixerGroupId);
+            var state = e.State & ~(AudioElementState.MixerGroupAffectedByVolumes | AudioElementState.IgnoreZeroTimescale);
+
+            if (mixerGroupId == EntityId.None || _includeMixerGroupsForVolumesSet.Contains(mixerGroupId)) {
+                state |= AudioElementState.MixerGroupAffectedByVolumes;
+            }
+
+            if (_ignoreZeroTimescaleForMixerGroupsSet.Contains(mixerGroupId)) {
+                state |= AudioElementState.IgnoreZeroTimescale;
+            }
+
+            e.State = state;
         }
 
         private int GetNextHandleId() {
@@ -679,13 +686,11 @@ namespace MisterGames.Common.Audio {
             audioElement.MixerGroupId = mixerGroup == null ? EntityId.None : mixerGroup.GetEntityId();
             audioElement.AudioPool = this;
 
-            audioElement.IsPaused = false;
-            audioElement.IsPausedExplicitly = false;
-            audioElement.IsPausedByParent = false;
+            audioElement.State = AudioElementState.None;
 
             // Play calls made while the engine is down are lost, so a sound born there waits for it
             // together with the sounds the suspend caught, instead of being counted as finished.
-            audioElement.IsPausedByFocus = _audioEngineSuspended;
+            audioElement.PauseState = _audioEngineSuspended ? PauseState.ByFocus : PauseState.None;
             audioElement.AudioOptions = options;
             audioElement.PitchMul = pitch;
             audioElement.AttenuationMul = attenuationMul;
@@ -802,11 +807,12 @@ namespace MisterGames.Common.Audio {
             int handleCount = 0;
 
             foreach ((int handleId, var e) in _handleIdToAudioElementMap) {
-                if (!timescaledOnly || GetTimeSource(e) < 2) handleIds[handleCount++] = handleId;
+                if ((e.State & AudioElementState.IgnoreGlobalRelease) == 0 && (!timescaledOnly || GetTimeSource(e) < 2)) handleIds[handleCount++] = handleId;
             }
 
             if (immediate) {
                 foreach ((int handleId, var data) in _fadeOutDataMap) {
+                    if (_releaseElementsMap.TryGetValue(handleId, out var e) && (e.State & AudioElementState.IgnoreGlobalRelease) != 0) continue;
                     if (!timescaledOnly || data.timeSource < 2) handleIds[handleCount++] = handleId;
                 }
             }
@@ -819,7 +825,7 @@ namespace MisterGames.Common.Audio {
         }
 
         private static int GetTimeSource(IAudioElement e) {
-            return (e.AudioOptions & AudioOptions.AffectedByTimeScale) != 0 ? 0 : e.IgnoreZeroTimescale ? 2 : 1;
+            return (e.AudioOptions & AudioOptions.AffectedByTimeScale) != 0 ? 0 : (e.State & AudioElementState.IgnoreZeroTimescale) != 0 ? 2 : 1;
         }
 
         private void ReleaseSound(int handleId, bool immediate) {
@@ -968,25 +974,25 @@ namespace MisterGames.Common.Audio {
 
             e.Transform.position = data.parent.TransformPoint(data.localPosition);
 
-            if (e.IsPausedByParent) ResumeByParent(e);
+            if ((e.PauseState & PauseState.ByParent) != 0) ResumeByParent(e);
         }
 
         private static void PauseByParent(IAudioElement e) {
-            if (e.IsPausedByParent) return;
+            if ((e.PauseState & PauseState.ByParent) != 0) return;
 
-            e.IsPausedByParent = true;
+            e.PauseState |= PauseState.ByParent;
             e.Source.Pause();
         }
 
         private void ResumeByParent(IAudioElement e) {
-            e.IsPausedByParent = false;
+            e.PauseState &= ~PauseState.ByParent;
 
             if (_audioEngineSuspended) {
-                e.IsPausedByFocus = true;
+                e.PauseState |= PauseState.ByFocus;
                 return;
             }
 
-            if (e.IsPaused || e.IsPausedExplicitly) return;
+            if ((e.PauseState & (PauseState.ByTimescale | PauseState.Explicitly)) != 0) return;
 
             e.Source.UnPause();
         }
@@ -1159,7 +1165,7 @@ namespace MisterGames.Common.Audio {
                 elements[i] = e;
 
                 var options = e.AudioOptions;
-                if (!e.MixerGroupAffectedByVolumes) options &= ~AudioOptions.AffectedByVolumes;
+                if ((e.State & AudioElementState.MixerGroupAffectedByVolumes) == 0) options &= ~AudioOptions.AffectedByVolumes;
 
                 anyVolumeSound |= (options & AudioOptions.AffectedByVolumes) != 0;
 
@@ -1342,7 +1348,7 @@ namespace MisterGames.Common.Audio {
             float3 soundPos = e.Transform.position;
 
             var options = e.AudioOptions;
-            if (!e.MixerGroupAffectedByVolumes) options &= ~AudioOptions.AffectedByVolumes;
+            if ((e.State & AudioElementState.MixerGroupAffectedByVolumes) == 0) options &= ~AudioOptions.AffectedByVolumes;
 
             var volumeResult = CalculateVolumeResultImmediate(listenerPos, soundPos, options);
             var occlusionResult = CalculateOcclusionImmediate(listenerPos, soundPos, e.SpatialBlend, options);
@@ -1591,7 +1597,7 @@ namespace MisterGames.Common.Audio {
 
         private static void SuspendSound(IAudioElement e, float dspElapsed) {
             // A paused sound keeps a state of its own and is not the engine to bring back.
-            if (e.Source == null || e.IsPaused || e.IsPausedExplicitly || e.IsPausedByParent) return;
+            if (e.Source == null || (e.PauseState & (PauseState.ByTimescale | PauseState.Explicitly | PauseState.ByParent)) != 0) return;
 
             bool loop = (e.AudioOptions & AudioOptions.Loop) != 0;
 
@@ -1608,7 +1614,7 @@ namespace MisterGames.Common.Audio {
             // A silent source proves nothing: the engine can be down before it reports the suspend, and
             // then every sound reads as finished. Waiting for the engine is what every sound that is not
             // paused does from here, and RestoreSound lets go of the ones that really did end.
-            e.IsPausedByFocus = true;
+            e.PauseState |= PauseState.ByFocus;
         }
 
         /// <summary>
@@ -1637,16 +1643,16 @@ namespace MisterGames.Common.Audio {
 
         /// <returns>False while the sound is still waiting for the engine to take it back.</returns>
         private static bool RestoreSound(IAudioElement e) {
-            if (!e.IsPausedByFocus) return true;
+            if ((e.PauseState & PauseState.ByFocus) == 0) return true;
 
             bool loop = (e.AudioOptions & AudioOptions.Loop) != 0;
 
             // Nothing to bring back: a sound paused by the pool on zero timescale or from the outside
             // stays paused, and a source without a clip can never report playing to begin with.
-            if (e.Source == null || e.Source.clip == null || e.IsPaused || e.IsPausedExplicitly || e.IsPausedByParent ||
+            if (e.Source == null || e.Source.clip == null || (e.PauseState & (PauseState.ByTimescale | PauseState.Explicitly | PauseState.ByParent)) != 0 ||
                 !loop && e.ClipTime >= e.ClipLength)
             {
-                e.IsPausedByFocus = false;
+                e.PauseState &= ~PauseState.ByFocus;
                 return true;
             }
 
@@ -1664,7 +1670,7 @@ namespace MisterGames.Common.Audio {
                 e.Source.Play();
 
                 if (streaming) {
-                    e.IsPausedByFocus = false;
+                    e.PauseState &= ~PauseState.ByFocus;
                     return true;
                 }
             }
@@ -1673,7 +1679,7 @@ namespace MisterGames.Common.Audio {
             // sound keeps its suspended state and is retried instead of being counted as finished.
             if (!e.Source.isPlaying) return false;
 
-            e.IsPausedByFocus = false;
+            e.PauseState &= ~PauseState.ByFocus;
             return true;
         }
 
@@ -1695,7 +1701,7 @@ namespace MisterGames.Common.Audio {
             int count = 0;
 
             for (int i = 0; i < _elements.Count; i++) {
-                if (_elements[i].IsPausedByFocus) count++;
+                if ((_elements[i].PauseState & PauseState.ByFocus) != 0) count++;
             }
 
             return count;
@@ -1714,17 +1720,17 @@ namespace MisterGames.Common.Audio {
 
         private static void CheckPause(IAudioElement e, float timescale) {
             // A sound paused from the outside stays paused until it is resumed from the outside.
-            if (e.IsPausedExplicitly || e.IsPausedByParent) return;
+            if ((e.PauseState & (PauseState.Explicitly | PauseState.ByParent)) != 0) return;
 
             if (timescale <= 0f && e.Source.isPlaying) {
-                e.IsPaused = true;
+                e.PauseState |= PauseState.ByTimescale;
                 e.Source.Pause();
                 return;
             }
 
             if (timescale > 0f && !e.Source.isPlaying) {
                 e.Source.UnPause();
-                e.IsPaused = false;
+                e.PauseState &= ~PauseState.ByTimescale;
             }
         }
         
@@ -1844,7 +1850,7 @@ namespace MisterGames.Common.Audio {
             // A suspended engine reports every source as not playing, which says nothing about the sound
             // itself: until the engine is back, only the clip time tracked by the pool can end a sound.
             return !_audioEngineSuspended &&
-                   !e.IsPaused && !e.IsPausedByFocus && !e.IsPausedExplicitly && !e.Source.isPlaying ||
+                   (e.PauseState & (PauseState.ByTimescale | PauseState.ByFocus | PauseState.Explicitly)) == 0 && !e.Source.isPlaying ||
                    e.ClipTime >= e.ClipLength;
         }
 
@@ -2986,7 +2992,7 @@ namespace MisterGames.Common.Audio {
                       $"fade out {(immediate ? 0f : e.FadeOut):0.###} s, " +
                       $"clip time {e.ClipTime:0.###} s, playing {source != null && source.isPlaying}, " +
                       $"cancelled {e.CancellationToken.IsCancellationRequested}, " +
-                      $"paused {e.IsPaused}/{e.IsPausedByFocus}/{e.IsPausedExplicitly}, " +
+                      $"paused {e.PauseState}, " +
                       $"engine suspended {_audioEngineSuspended}");
         }
 

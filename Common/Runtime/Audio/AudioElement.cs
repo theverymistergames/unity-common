@@ -25,10 +25,7 @@ namespace MisterGames.Common.Audio {
         public float AttenuationMul { get; set; }
         public AudioOptions AudioOptions { get; set; }
 
-        public bool IsPaused { get; set; }
-        public bool IsPausedByFocus { get; set; }
-        public bool IsPausedExplicitly { get; set; }
-        public bool IsPausedByParent { get; set; }
+        public PauseState PauseState { get; set; }
         public float ClipLength { get; set; }
         public float FadeOut { get; set; }
         public float ClipTime { get; set; }
@@ -39,8 +36,7 @@ namespace MisterGames.Common.Audio {
         public float HpCutoff { get; set; }
         public float LpCutoffLerp { get; set; }
         public float HpCutoffLerp { get; set; }
-        public bool MixerGroupAffectedByVolumes { get; set; }
-        public bool IgnoreZeroTimescale { get; set; }
+        public AudioElementState State { get; set; }
         
         public CancellationToken CancellationToken { get; set; }
         
