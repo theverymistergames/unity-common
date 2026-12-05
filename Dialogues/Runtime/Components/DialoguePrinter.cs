@@ -85,7 +85,7 @@ namespace MisterGames.Dialogues.Components {
             }
         }
 
-        public async UniTask PrintElement(LocalizationKey key, int roleIndex, CancellationToken cancellationToken) {
+        public async UniTask PrintElement(LocalizationKey key, int roleIndex, CancellationToken cancellationToken, float speedMultiplier = 1f, float newLineDelay = -1f) {
             if (_enableCts == null) return;
             
             cancellationToken = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _enableCts.Token).Token;
@@ -155,7 +155,7 @@ namespace MisterGames.Dialogues.Components {
             _textPrintMap[textField] = new ElementData { key = key, printer = textPrinter, version = version };
             _lastPrintMap[key] = (textField, textPrinter);
 
-            await textPrinter.PrintTextAsync(textField, key.GetValue(), cancellationToken);
+            await textPrinter.PrintTextAsync(textField, key.GetValue(), cancellationToken, speedMultiplier, newLineDelay);
 
             if (cancellationToken.IsCancellationRequested) return;
 

@@ -172,7 +172,7 @@ namespace MisterGames.Common.Editor.Localization {
         
         private static bool IsValidTableType(LocalizationTableStorageBase table, Type genericType) {
             var dataType = table.GetDataType();
-            return genericType?.IsAssignableFrom(dataType) ?? dataType == typeof(string);
+            return genericType?.IsAssignableFrom(dataType) ?? table is ILocalizationTableStorage<string>;
         }
 
         private static IEnumerable<Entry> GetKeys(LocalizationTableStorageBase table) {

@@ -13,6 +13,8 @@ namespace MisterGames.Logic.Loading {
         [SerializeReference] [SubclassSelector] public ILocalizedStringProvider[] blocks;
         [SerializeReference] [SubclassSelector] public ILocalizedStringProvider[] afterLoading;
         public Arguments[] args;
+        [Min(0f)] public float printSpeedMultiplier = 1f;
+        [Min(-1f)] public float newLineDelay = -1f;
         
         [Header("Loading Progress")]
         public bool showProgress = true;

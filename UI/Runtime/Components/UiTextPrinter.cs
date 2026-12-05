@@ -153,7 +153,9 @@ namespace MisterGames.UI.Components {
         public async UniTask PrintTextAsync(
             TMP_Text textField,
             string content,
-            CancellationToken cancellationToken) 
+            CancellationToken cancellationToken,
+            float speedMultiplier = 1f,
+            float newLineDelay = -1f) 
         {
             int hash = textField.GetHashCode();
             byte id = _operationIdMap.GetValueOrDefault(hash);
@@ -233,7 +235,8 @@ namespace MisterGames.UI.Components {
 
                         // Force finish delay is an explicit request to print faster and therefore ignores speed tags.
                         if (symbolDelay < 0f) {
-                            symbolDelay = speed > 0f ? GetSymbolDelay(prev, c, next) / speed : 0f;
+                            float totalSpeed = speed * speedMultiplier;
+                            symbolDelay = totalSpeed > 0f ? GetSymbolDelay(prev, c, next, newLineDelay) / totalSpeed : 0f;
                         }
 
                         if (c == '\n' && IsEndOfContent(content, pointer, length)) {
@@ -692,7 +695,9 @@ namespace MisterGames.UI.Components {
             return true;
         }
 
-        private float GetSymbolDelay(char prev, char curr, char next) {
+        private float GetSymbolDelay(char prev, char curr, char next, float newLineDelay) {
+            if (newLineDelay >= 0f && curr == '\n' && next != '\n') return newLineDelay;
+
             for (int i = 0; i < _specialSymbols.Length; i++) {
                 ref var data = ref _specialSymbols[i];
 

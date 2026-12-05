@@ -72,7 +72,7 @@ namespace MisterGames.Logic.Rendering {
         }
 
         private void OnValidate() {
-            if (Application.isPlaying && enabled) SetupUpdates();
+            if (Application.isPlaying && isActiveAndEnabled) SetupUpdates();
         }
 #endif
     }

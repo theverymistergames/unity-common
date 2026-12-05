@@ -83,7 +83,7 @@ namespace MisterGames.Logic.Loading {
             }
 
             if (preset.showProgress) {
-                await _dialoguePrinter.PrintElement(preset.loadingProgressKey, 0, cancellationToken);
+                await _dialoguePrinter.PrintElement(preset.loadingProgressKey, 0, cancellationToken, preset.printSpeedMultiplier, preset.newLineDelay);
                 if (cancellationToken.IsCancellationRequested || id != _loadingId) return;
             
                 NotifyLoadingProgress(id, preset, cancellationToken).Forget();
@@ -106,7 +106,7 @@ namespace MisterGames.Logic.Loading {
             }
 
             if (preset.awaitInput) {
-                await _dialoguePrinter.PrintElement(preset.awaitInputKey, 0, cancellationToken);
+                await _dialoguePrinter.PrintElement(preset.awaitInputKey, 0, cancellationToken, preset.printSpeedMultiplier, preset.newLineDelay);
                 if (cancellationToken.IsCancellationRequested || id != _loadingId) return;
                 
                 AnimateDots(id, preset.awaitInputKey, cancellationToken).Forget();
@@ -151,7 +151,7 @@ namespace MisterGames.Logic.Loading {
             }
 
             for (int i = 0; i < buffer.Count && !cancellationToken.IsCancellationRequested && id == _loadingId; i++) {
-                await _dialoguePrinter.PrintElement(buffer[i], 0, cancellationToken);
+                await _dialoguePrinter.PrintElement(buffer[i], 0, cancellationToken, preset.printSpeedMultiplier, preset.newLineDelay);
                 if (cancellationToken.IsCancellationRequested || id != _loadingId) break;
 
                 await AsyncExt.DelayUnscaled(TimeSpan.FromSeconds(printDelay), cancellationToken: cancellationToken);
@@ -168,7 +168,7 @@ namespace MisterGames.Logic.Loading {
             }
 
             for (int i = 0; i < buffer.Count && !cancellationToken.IsCancellationRequested && id == _loadingId; i++) {
-                await _dialoguePrinter.PrintElement(buffer[i], 0, cancellationToken);
+                await _dialoguePrinter.PrintElement(buffer[i], 0, cancellationToken, preset.printSpeedMultiplier, preset.newLineDelay);
                 if (cancellationToken.IsCancellationRequested || id != _loadingId) break;
 
                 await AsyncExt.DelayUnscaled(TimeSpan.FromSeconds(printDelay), cancellationToken: cancellationToken);
