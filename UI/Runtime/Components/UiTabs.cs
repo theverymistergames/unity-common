@@ -316,8 +316,8 @@ namespace MisterGames.UI.Components {
             _tabSelectionInstance.anchoredPosition3D = buttonRect.anchoredPosition3D + _tabSelectionOffset;
             
             await UniTask.Yield();
-            if (id != _selectOperationId || cancellationToken.IsCancellationRequested) return;
-            
+            if (id != _selectOperationId || cancellationToken.IsCancellationRequested || _tabSelectionInstance == null) return;
+
             // Set pos again to wait layout
             _tabSelectionInstance.anchoredPosition3D = buttonRect.anchoredPosition3D + _tabSelectionOffset;
         }

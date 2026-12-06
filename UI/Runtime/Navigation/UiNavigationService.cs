@@ -517,19 +517,27 @@ namespace MisterGames.UI.Navigation {
         }
 
         public IUiNavigationNode GetNavigationNode(GameObject gameObject) {
-            return _gameObjectIdToNodeMap.GetValueOrDefault(gameObject.GetHashCode());
+            return gameObject == null 
+                ? null
+                : _gameObjectIdToNodeMap.GetValueOrDefault(gameObject.GetHashCode());
         }
 
         public IUiNavigationNode GetParentNavigationNode(GameObject gameObject) {
-            return _gameObjectIdToNodeMap.GetValueOrDefault(_childNodeToParentMap.GetValueOrDefault(gameObject.GetHashCode()));
+            return gameObject == null 
+                ? null
+                : _gameObjectIdToNodeMap.GetValueOrDefault(_childNodeToParentMap.GetValueOrDefault(gameObject.GetHashCode()));
         }
 
         public IUiNavigationNode GetParentNavigationNode(Selectable selectable) {
-            return _gameObjectIdToNodeMap.GetValueOrDefault(_childNodeToParentMap.GetValueOrDefault(selectable.GetHashCode()));
+            return selectable == null
+                ? null
+                : _gameObjectIdToNodeMap.GetValueOrDefault(_childNodeToParentMap.GetValueOrDefault(selectable.GetHashCode()));
         }
 
         public IUiNavigationNode GetParentNavigationNode(IUiNavigationNode node) {
-            return _gameObjectIdToNodeMap.GetValueOrDefault(_childNodeToParentMap.GetValueOrDefault(node.GameObject.GetHashCode()));
+            return node?.GameObject == null
+                ? null
+                : _gameObjectIdToNodeMap.GetValueOrDefault(_childNodeToParentMap.GetValueOrDefault(node.GameObject.GetHashCode()));
         }
 
         public IUiWindow GetParentWindow(IUiNavigationNode node) {
