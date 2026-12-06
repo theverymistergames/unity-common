@@ -107,6 +107,10 @@ namespace MisterGames.Feedback {
             Services.Get<IFeedbackService>()?.AppendLog(category, message);
         }
 
+        public static void TrackEvent(FeedbackPermission category, string name, FeedbackEventParams parameters = null) {
+            Services.Get<IFeedbackService>()?.AppendEvent(category, name, parameters);
+        }
+
         public static bool HasDiagnosticsPermission() {
             var service = Services.Get<IFeedbackService>();
             return service != null && service.HasPermission(FeedbackPermission.Diagnostics);
@@ -182,6 +186,55 @@ namespace MisterGames.Feedback {
 
         public void AppendLog(FeedbackPermission category, string message) {
             AppendLog(category, message, EntryType, stack: null, code: null, exception: null);
+        }
+
+        public void AppendEvent(FeedbackPermission category, string name, FeedbackEventParams parameters) {
+            if (string.IsNullOrEmpty(name) || !CanAppend(category, out int index)) return;
+
+            Enqueue(index, new FeedbackEntry {
+                kind = FeedbackEntryKind.Event,
+                timeUtc = DateTime.UtcNow,
+                category = FeedbackConsents.GetCategoryName(category),
+                consentVersion = _consents.GetGrantedNoticeVersion(category),
+                name = name,
+                parameters = CopyParameters(parameters),
+            });
+        }
+
+        private bool CanAppend(FeedbackPermission category, out int index) {
+            index = -1;
+            return _isEnabled && !_isLoggingInternal && _isCollectionAvailable &&
+                   _consents != null && _consents.IsGranted(category) && TryGetIndex(category, out index);
+        }
+
+        private FeedbackEventParam[] CopyParameters(FeedbackEventParams parameters) {
+            if (parameters == null || parameters.Count == 0) return Array.Empty<FeedbackEventParam>();
+
+            var copy = new FeedbackEventParam[parameters.Count];
+
+            for (int i = 0; i < copy.Length; i++) {
+                var parameter = parameters[i];
+                copy[i] = parameter.type == FeedbackEventParamType.String
+                    ? parameter.WithString(TruncateValue(parameter.stringValue))
+                    : parameter;
+            }
+
+            return copy;
+        }
+
+        private string TruncateValue(string value) {
+            return value is { Length: > 0 } && value.Length > _maxMessageLength ? value[.._maxMessageLength] : value;
+        }
+
+        private void Enqueue(int index, FeedbackEntry entry) {
+            var queue = _queues[index];
+
+            entry.dropped = Interlocked.Exchange(ref _droppedCounts[index], 0);
+            queue.Enqueue(entry);
+
+            while (queue.Count > _maxEntriesInQueue && queue.TryDequeue(out var dropped)) {
+                Interlocked.Add(ref _droppedCounts[index], dropped.dropped + 1);
+            }
         }
 
         public bool HasPermission(FeedbackPermission permission) {
@@ -580,7 +633,8 @@ namespace MisterGames.Feedback {
                 var queue = _queues[i];
 
                 while (HasPermission(category) && queue.TryDequeue(out var entry)) {
-                    _sender.Record(entry);
+                    if (entry.kind == FeedbackEntryKind.Event) _sender.RecordEvent(entry);
+                    else _sender.Record(entry);
                 }
             }
         }
@@ -601,9 +655,7 @@ namespace MisterGames.Feedback {
             if (message.Length > _maxMessageLength) message = message[.._maxMessageLength];
             if (stack is { Length: > 0 } && stack.Length > _maxMessageLength) stack = stack[.._maxMessageLength];
 
-            var queue = _queues[index];
-
-            queue.Enqueue(new FeedbackEntry {
+            Enqueue(index, new FeedbackEntry {
                 timeUtc = DateTime.UtcNow,
                 category = FeedbackConsents.GetCategoryName(category),
                 type = type,
@@ -612,12 +664,7 @@ namespace MisterGames.Feedback {
                 code = code,
                 exception = exception,
                 consentVersion = consents.GetGrantedNoticeVersion(category),
-                dropped = Interlocked.Exchange(ref _droppedCounts[index], 0),
             });
-
-            while (queue.Count > _maxEntriesInQueue && queue.TryDequeue(out var dropped)) {
-                Interlocked.Add(ref _droppedCounts[index], dropped.dropped + 1);
-            }
         }
 
         /// <summary>

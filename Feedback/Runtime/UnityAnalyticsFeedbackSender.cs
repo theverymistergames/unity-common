@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
 using Unity.Services.Analytics;
 using Unity.Services.Core;
@@ -28,7 +29,8 @@ namespace MisterGames.Feedback {
         private readonly UnityAnalyticsFeedbackBackend _settings;
         private readonly Action<string> _logInfo;
         private readonly Action<string> _logWarning;
-        private readonly FeedbackLogEvent _event = new(EventName);
+        private readonly CustomEvent _event = new(EventName);
+        private readonly Dictionary<string, CustomEvent> _customEvents = new();
 
         private InitState _initState;
         private DateTime _nextInitTimeUtc;
@@ -51,15 +53,23 @@ namespace MisterGames.Feedback {
             Initialized,
         }
 
-        private sealed class FeedbackLogEvent : Unity.Services.Analytics.Event {
+        private sealed class CustomEvent : Unity.Services.Analytics.Event {
 
-            public FeedbackLogEvent(string name) : base(name) { }
+            public CustomEvent(string name) : base(name) { }
 
             public void Set(string name, string value) {
                 if (!string.IsNullOrEmpty(value)) SetParameter(name, value);
             }
 
             public void Set(string name, int value) {
+                SetParameter(name, value);
+            }
+
+            public void Set(string name, float value) {
+                SetParameter(name, value);
+            }
+
+            public void Set(string name, bool value) {
                 SetParameter(name, value);
             }
 
@@ -154,6 +164,42 @@ namespace MisterGames.Feedback {
             if (entry.dropped > 0) _event.Set(DroppedEntriesParameter, entry.dropped);
 
             AnalyticsService.Instance.RecordEvent(_event);
+        }
+
+        public void RecordEvent(FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            if (!_customEvents.TryGetValue(entry.name, out var customEvent)) {
+                customEvent = new CustomEvent(entry.name);
+                _customEvents[entry.name] = customEvent;
+            }
+
+            var parameters = entry.parameters;
+
+            for (int i = 0; i < parameters?.Length; i++) {
+                var parameter = parameters[i];
+                if (string.IsNullOrEmpty(parameter.key)) continue;
+
+                switch (parameter.type) {
+                    case FeedbackEventParamType.Int:
+                        customEvent.Set(parameter.key, parameter.intValue);
+                        break;
+
+                    case FeedbackEventParamType.Float:
+                        customEvent.Set(parameter.key, parameter.floatValue);
+                        break;
+
+                    case FeedbackEventParamType.Bool:
+                        customEvent.Set(parameter.key, parameter.boolValue);
+                        break;
+
+                    default:
+                        customEvent.Set(parameter.key, parameter.stringValue);
+                        break;
+                }
+            }
+
+            AnalyticsService.Instance.RecordEvent(customEvent);
         }
 
         private async UniTaskVoid InitializeAsync() {

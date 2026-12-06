@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using RedRock.Analytics;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -33,6 +34,7 @@ namespace MisterGames.Feedback {
         private readonly Action<string> _logInfo;
         private readonly Action<string> _logWarning;
         private readonly Dictionary<string, object> _props = new();
+        private readonly Dictionary<string, string> _snakeCaseNames = new();
 
         private bool _isCollectingRequested;
         private string _lastUserId;
@@ -110,6 +112,55 @@ namespace MisterGames.Feedback {
             if (entry.dropped > 0) _props[DroppedEntriesParameter] = entry.dropped;
 
             RedRockAnalytics.Event(EventName, null, _props);
+        }
+
+        public void RecordEvent(FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            _props.Clear();
+
+            var parameters = entry.parameters;
+
+            for (int i = 0; i < parameters?.Length; i++) {
+                var parameter = parameters[i];
+                if (string.IsNullOrEmpty(parameter.key)) continue;
+
+                _props[ToSnakeCase(parameter.key)] = GetValue(parameter);
+            }
+
+            RedRockAnalytics.Event(ToSnakeCase(entry.name), null, _props);
+        }
+
+        private static object GetValue(FeedbackEventParam parameter) {
+            return parameter.type switch {
+                FeedbackEventParamType.Int => parameter.intValue,
+                FeedbackEventParamType.Float => parameter.floatValue,
+                FeedbackEventParamType.Bool => parameter.boolValue,
+                _ => parameter.stringValue,
+            };
+        }
+
+        private string ToSnakeCase(string name) {
+            if (_snakeCaseNames.TryGetValue(name, out string result)) return result;
+
+            var builder = new StringBuilder(name.Length + 4);
+
+            for (int i = 0; i < name.Length; i++) {
+                char c = name[i];
+
+                if (char.IsUpper(c)) {
+                    if (i > 0 && name[i - 1] != '_' && !char.IsUpper(name[i - 1])) builder.Append('_');
+                    builder.Append(char.ToLowerInvariant(c));
+                    continue;
+                }
+
+                builder.Append(c);
+            }
+
+            result = builder.ToString();
+            _snakeCaseNames[name] = result;
+
+            return result;
         }
 
         private void StartSdk() {

@@ -4,7 +4,6 @@ using Cysharp.Threading.Tasks;
 using MisterGames.Actors;
 using MisterGames.Actors.Actions;
 using MisterGames.Common.Web;
-using UnityEngine;
 
 namespace MisterGames.ActionLib.Web {
 
@@ -14,7 +13,7 @@ namespace MisterGames.ActionLib.Web {
         public UrlObject url;
 
         public UniTask Apply(IActor context, CancellationToken cancellationToken = default) {
-            if (url != null) Application.OpenURL(url.Url);
+            UrlService.Main.OpenUrl(url);
             return default;
         }
     }

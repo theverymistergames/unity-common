@@ -18,6 +18,8 @@ namespace MisterGames.Feedback {
 
         void Record(FeedbackEntry entry);
 
+        void RecordEvent(FeedbackEntry entry);
+
         void RequestDataDeletion();
 
         string GetUserId();

@@ -22,6 +22,8 @@ namespace MisterGames.Feedback {
         /// </summary>
         void AppendLog(FeedbackPermission category, string message);
 
+        void AppendEvent(FeedbackPermission category, string name, FeedbackEventParams parameters);
+
         bool HasPermission(FeedbackPermission permission);
 
         FeedbackPermissionState GetPermissionState(FeedbackPermission permission);
