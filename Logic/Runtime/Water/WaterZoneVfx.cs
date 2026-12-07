@@ -25,6 +25,10 @@ namespace MisterGames.Logic.Water {
         [Header("Prefabs")]
         [SerializeField] private SpawnData[] _enterPrefabs;
         [SerializeField] private SpawnData[] _exitPrefabs;
+
+        [Header("Pool")]
+        [SerializeField] [Min(0)] private int _prewarmCount = 2;
+        [SerializeField] [Min(0)] private int _maxPooledCount = 8;
         
         [Serializable]
         private struct SpawnData {
@@ -34,6 +38,19 @@ namespace MisterGames.Logic.Water {
             public GameObject prefab;
         }
         
+        private void Start() {
+            if (PrefabPool.Main is not { } pool) return;
+
+            PrewarmPrefabs(pool, _enterPrefabs);
+            PrewarmPrefabs(pool, _exitPrefabs);
+        }
+
+        private void PrewarmPrefabs(IPrefabPool pool, SpawnData[] prefabs) {
+            for (int i = 0; i < prefabs?.Length; i++) {
+                if (prefabs[i].prefab != null) pool.Prewarm(prefabs[i].prefab, _prewarmCount, _maxPooledCount);
+            }
+        }
+
         private void OnEnable() {
             _waterZone.OnColliderEnter += OnColliderEnter;
             _waterZone.OnColliderExit += OnColliderExit;
