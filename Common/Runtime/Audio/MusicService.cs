@@ -29,6 +29,9 @@ namespace MisterGames.Common.Audio {
             // Track that is started and paused until the queue above has faded out completely.
             // It is kept out of the queue, so that it is not faded in while the queue is still audible.
             public Music pendingMusic;
+            public bool hasDelayedLoopMusic;
+            public Music delayedLoopMusic;
+            public float loopDelayTimer;
         }
 
         private struct Music {
@@ -40,6 +43,11 @@ namespace MisterGames.Common.Audio {
             public float fadeIn;
             public float fadeOut;
             public CancellationToken cancellationToken;
+            public AudioClip clip;
+            public float pitch;
+            public float loopDelay;
+            public bool affectedByTimescale;
+            public AudioMixerGroup mixerGroup;
         }
 
         private sealed class MusicSettings {
@@ -48,6 +56,7 @@ namespace MisterGames.Common.Audio {
             public float pitch;
             public float startTime;
             public bool loop;
+            public float loopDelay;
             public bool affectedByTimescale;
             public AudioMixerGroup mixerGroup;
             public float fadeIn;
@@ -84,6 +93,7 @@ namespace MisterGames.Common.Audio {
             float pitch,
             float startTime,
             bool loop,
+            float loopDelay,
             bool affectedByTimescale,
             AudioMixerGroup mixerGroup,
             float fadeIn = -1f,
@@ -102,6 +112,7 @@ namespace MisterGames.Common.Audio {
             _musicSettings.pitch = pitch;
             _musicSettings.startTime = startTime;
             _musicSettings.loop = loop;
+            _musicSettings.loopDelay = loop ? loopDelay : 0f;
             _musicSettings.affectedByTimescale = affectedByTimescale;
             _musicSettings.mixerGroup = mixerGroup;
             _musicSettings.fadeIn = fadeIn < 0f ? _fadeIn : fadeIn;
@@ -115,6 +126,7 @@ namespace MisterGames.Common.Audio {
 
             // A track that was waiting for its turn never became audible, so it is dropped without a fade out.
             ReleasePendingMusic(musicGroup);
+            musicGroup.hasDelayedLoopMusic = false;
 
             // Track is started in any case, so that a valid handle can be returned right away.
             var music = StartTrack(_musicSettings, paused: wait);
@@ -155,10 +167,19 @@ namespace MisterGames.Common.Audio {
         private void UpdateMusicGroup(MusicGroup musicGroup, float dt) {
             var queue = musicGroup.queue;
 
-            // Tracks released from the outside are dropped first, so that the last one left is the current music.
             for (int i = queue.Count - 1; i >= 0; i--) {
-                if (!queue[i].handle.IsValid()) queue.RemoveAt(i);
+                if (queue[i].handle.IsValid()) continue;
+
+                if (i == queue.Count - 1 && CanDelayLoop(musicGroup, queue[i])) {
+                    musicGroup.hasDelayedLoopMusic = true;
+                    musicGroup.delayedLoopMusic = queue[i];
+                    musicGroup.loopDelayTimer = queue[i].loopDelay;
+                }
+
+                queue.RemoveAt(i);
             }
+
+            UpdateDelayedLoopMusic(musicGroup, dt);
 
             // Nothing in the queue is current while the whole queue is being faded out.
             int current = musicGroup.fadeOutAll ? -1 : queue.Count - 1;
@@ -192,9 +213,52 @@ namespace MisterGames.Common.Audio {
             ResumePendingMusic(musicGroup);
         }
 
+        private static bool CanDelayLoop(MusicGroup musicGroup, Music music) {
+            return music.loopDelay > 0f && !musicGroup.fadeOutAll && !musicGroup.hasPendingMusic &&
+                   !music.cancellationToken.IsCancellationRequested;
+        }
+
+        private void UpdateDelayedLoopMusic(MusicGroup musicGroup, float dt) {
+            if (!musicGroup.hasDelayedLoopMusic) return;
+
+            var music = musicGroup.delayedLoopMusic;
+
+            if (musicGroup.fadeOutAll || musicGroup.hasPendingMusic || musicGroup.queue.Count > 0 ||
+                music.cancellationToken.IsCancellationRequested)
+            {
+                musicGroup.hasDelayedLoopMusic = false;
+                musicGroup.delayedLoopMusic = default;
+                return;
+            }
+
+            musicGroup.loopDelayTimer -= music.affectedByTimescale ? dt * Time.timeScale : dt;
+            if (musicGroup.loopDelayTimer > 0f) return;
+
+            musicGroup.hasDelayedLoopMusic = false;
+            musicGroup.delayedLoopMusic = default;
+
+            _musicSettings.clip = music.clip;
+            _musicSettings.volume = music.volume;
+            _musicSettings.pitch = music.pitch;
+            _musicSettings.startTime = 0f;
+            _musicSettings.loop = true;
+            _musicSettings.loopDelay = music.loopDelay;
+            _musicSettings.affectedByTimescale = music.affectedByTimescale;
+            _musicSettings.mixerGroup = music.mixerGroup;
+            _musicSettings.fadeIn = music.fadeIn;
+            _musicSettings.fadeOut = music.fadeOut;
+            _musicSettings.cancellationToken = music.cancellationToken;
+
+            var restarted = StartTrack(_musicSettings, paused: false);
+            restarted.weight = music.weight;
+            restarted.handle.Volume = music.weight * music.volume;
+
+            musicGroup.queue.Add(restarted);
+        }
+
         private Music StartTrack(MusicSettings settings, bool paused) {
             var options = AudioOptions.None;
-            options |= settings.loop ? AudioOptions.Loop : AudioOptions.None;
+            options |= settings.loop && settings.loopDelay <= 0f ? AudioOptions.Loop : AudioOptions.None;
             options |= settings.affectedByTimescale ? AudioOptions.AffectedByTimeScale : AudioOptions.None;
 
             // Music is 2d, so the position only matters for the distance based parameters, which it has none of.
@@ -229,6 +293,11 @@ namespace MisterGames.Common.Audio {
                 fadeIn = settings.fadeIn,
                 fadeOut = settings.fadeOut,
                 cancellationToken = settings.cancellationToken,
+                clip = settings.clip,
+                pitch = settings.pitch,
+                loopDelay = settings.loop ? settings.loopDelay : 0f,
+                affectedByTimescale = settings.affectedByTimescale,
+                mixerGroup = settings.mixerGroup,
             };
         }
 
@@ -236,8 +305,13 @@ namespace MisterGames.Common.Audio {
             var queue = musicGroup.queue;
 
             for (int i = 0; i < queue.Count; i++) {
-                queue[i].handle.Loop = false;
+                var music = queue[i];
+                music.handle.Loop = false;
+                music.loopDelay = 0f;
+                queue[i] = music;
             }
+
+            musicGroup.hasDelayedLoopMusic = false;
         }
 
         private static void ResumePendingMusic(MusicGroup musicGroup) {
@@ -267,6 +341,8 @@ namespace MisterGames.Common.Audio {
 
         private static void StopMusicGroup(MusicGroup musicGroup, bool immediate) {
             ReleasePendingMusic(musicGroup);
+            musicGroup.hasDelayedLoopMusic = false;
+            musicGroup.delayedLoopMusic = default;
 
             if (!immediate) {
                 // Tracks keep their volumes and are faded out by the update, each with its own fade out.

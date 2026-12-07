@@ -12,6 +12,7 @@ namespace MisterGames.Common.Audio {
             float pitch, 
             float startTime,
             bool loop, 
+            float loopDelay,
             bool affectedByTimescale, 
             AudioMixerGroup mixerGroup,
             float fadeIn = -1f,

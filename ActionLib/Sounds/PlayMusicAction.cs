@@ -22,6 +22,7 @@ namespace MisterGames.ActionLib.Sounds {
         [Range(0f, 3f)] public float pitch = 1f;
         [Range(0f, 3f)] public float pitchRandomAdd;
         public bool loop;
+        [VisibleIf(nameof(loop))] public float loopDelay;
         public bool affectedByTimescale;
 
         [Header("Fade")]
@@ -72,6 +73,7 @@ namespace MisterGames.ActionLib.Sounds {
                 pitch + Random.Range(-pitchRandomAdd, pitchRandomAdd),
                 startTime.GetRandomInRange(),
                 loop,
+                loopDelay,
                 affectedByTimescale,
                 mixerGroup,
                 fadeIn,
