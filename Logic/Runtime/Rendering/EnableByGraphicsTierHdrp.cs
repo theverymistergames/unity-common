@@ -7,8 +7,9 @@ namespace MisterGames.Logic.Rendering {
     
     public sealed class EnableByGraphicsTierHdrp : MonoBehaviour {
         
-        [SerializeField] private Object[] _objects;
         [SerializeField] [Min(0)] private int[] _enableInTiers;
+        [SerializeField] private Object[] _enableObjects;
+        [SerializeField] private Object[] _disableObjects;
         
         private void Awake() {
             QualitySettings.activeQualityLevelChanged += OnQualityLevelChanged;
@@ -24,7 +25,9 @@ namespace MisterGames.Logic.Rendering {
         }
 
         private void Apply(int qualityLevel) {
-            _objects.SetEnabled(_enableInTiers.Contains(qualityLevel));
+            bool enable = _enableInTiers.Contains(qualityLevel);
+            _enableObjects.SetEnabled(enable);
+            _disableObjects.SetEnabled(!enable);
         }
     }
     
