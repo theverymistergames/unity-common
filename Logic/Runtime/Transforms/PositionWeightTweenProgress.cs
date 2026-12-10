@@ -16,6 +16,7 @@ namespace MisterGames.Logic.Transforms {
         [SerializeField] private PositionWeightProvider _weightProvider;
         [SerializeField] private TriggerListenerForRigidbody _triggerListenerForRigidbody;
         [SerializeField] private WeightMode _weightMode = WeightMode.Average;
+        [SerializeField] private bool _resetOnDisable = true;
         [SerializeField] private float _weightMul = 1f;
         [SerializeField] private AnimationCurve _weightCurve = EasingType.Linear.ToAnimationCurve();
         [SerializeField] [Range(0f, 1f)] private float _progressThreshold = 0.001f;
@@ -51,7 +52,8 @@ namespace MisterGames.Logic.Transforms {
             _rigidbodies.Clear();
             
             PlayerLoopStage.Update.Unsubscribe(this);
-            ApplyWeight(0f);
+            
+            if (_resetOnDisable) ApplyWeight(0f);
         }
 
         private void TriggerEnter(Rigidbody rigidbody) {
