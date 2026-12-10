@@ -77,6 +77,7 @@ namespace MisterGames.UI.Components {
 
         private readonly Dictionary<int, byte> _operationIdMap = new();
         private readonly Dictionary<int, float> _immediateFinishRequestsMap = new();
+        private readonly Dictionary<int, (int printed, int total)> _printProgressMap = new();
         private readonly Stack<TextBuffer> _textBufferPool = new();
 
         /// <summary>
@@ -183,6 +184,10 @@ namespace MisterGames.UI.Components {
             int pointer = 0;
             int printedLength = 0;
             int speedChangeIndex = 0;
+            int printedSymbols = 0;
+            int totalSymbols = CountSymbols(content, length);
+
+            _printProgressMap[hash] = (printedSymbols, totalSymbols);
 
             bool useTimeScale = _useTimeScale;
             float delayAccum = 0f;
@@ -206,6 +211,7 @@ namespace MisterGames.UI.Components {
 
                             _operationIdMap.Remove(hash);
                             _immediateFinishRequestsMap.Remove(hash);
+                            _printProgressMap.Remove(hash);
                             break;
                         }
 
@@ -248,6 +254,9 @@ namespace MisterGames.UI.Components {
                         }
 
                         prev = c;
+
+                        if (c != '\0') printedSymbols++;
+                        _printProgressMap[hash] = (printedSymbols, totalSymbols);
                     }
 
                     delayAccum += symbolDelay;
@@ -317,14 +326,16 @@ namespace MisterGames.UI.Components {
             // is applied to the next printing of the same text field.
             _operationIdMap.Remove(hash);
             _immediateFinishRequestsMap.Remove(hash);
+            _printProgressMap.Remove(hash);
         }
 
         public void CancelPrinting(TMP_Text textField, bool clear = false) {
             int hash = textField?.GetHashCode() ?? 0;
-            
+
             _operationIdMap.Remove(hash);
             _immediateFinishRequestsMap.Remove(hash);
-            
+            _printProgressMap.Remove(hash);
+
             if (clear && textField != null) textField.SetText((string) null);
         }
 
@@ -343,8 +354,31 @@ namespace MisterGames.UI.Components {
 
             _operationIdMap.Remove(hash);
             _immediateFinishRequestsMap.Remove(hash);
+            _printProgressMap.Remove(hash);
 
             return false;
+        }
+
+        public bool TryGetPrintProgress(TMP_Text textField, out int printed, out int total) {
+            int hash = textField?.GetHashCode() ?? 0;
+
+            bool hasProgress = _printProgressMap.TryGetValue(hash, out var progress);
+
+            printed = progress.printed;
+            total = progress.total;
+
+            return hasProgress;
+        }
+
+        private static int CountSymbols(string content, int length) {
+            int count = 0;
+            int pointer = 0;
+
+            while (pointer < length) {
+                if (GetNextCharSkippingTags(content, ref pointer, length) != '\0') count++;
+            }
+
+            return count;
         }
 
         /// <summary>

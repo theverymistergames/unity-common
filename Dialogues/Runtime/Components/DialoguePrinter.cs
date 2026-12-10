@@ -228,6 +228,13 @@ namespace MisterGames.Dialogues.Components {
             return _lastPrinter.ForceFinishPrinting(_lastTextField, symbolDelay);
         }
 
+        public bool TryGetLastPrintingProgress(out int printed, out int total) {
+            printed = 0;
+            total = 0;
+
+            return _lastPrinter != null && _lastTextField != null && _lastPrinter.TryGetPrintProgress(_lastTextField, out printed, out total);
+        }
+
         public void ReprintLast(LocalizationKey key) {
             if (!_lastPrintMap.TryGetValue(key, out var data)) return;
 

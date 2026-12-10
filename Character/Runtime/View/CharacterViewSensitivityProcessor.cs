@@ -35,6 +35,11 @@ namespace MisterGames.Character.View {
             _gameplaySettings.AddValueChangeListener(_data.gamepadSensitivityId.GetValue(), OnGamepadSensChanged);
             _gameplaySettings.AddValueChangeListener(_data.mouseInvertYId.GetValue(), OnMouseInvertYChanged);
             _gameplaySettings.AddValueChangeListener(_data.gamepadInvertYId.GetValue(), OnGamepadInvertYChanged);
+
+            OnMouseSensChanged(_data.mouseSensitivityId.GetValue());
+            OnGamepadSensChanged(_data.gamepadSensitivityId.GetValue());
+            OnMouseInvertYChanged(_data.mouseInvertYId.GetValue());
+            OnGamepadInvertYChanged(_data.gamepadInvertYId.GetValue());
         }
 
         private void OnDisable() {

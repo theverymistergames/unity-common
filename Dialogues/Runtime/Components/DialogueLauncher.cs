@@ -8,7 +8,6 @@ using MisterGames.Common.Attributes;
 using MisterGames.Common.Lists;
 using MisterGames.Common.Localization;
 using MisterGames.Common.Service;
-using MisterGames.Common.Tick;
 using MisterGames.Dialogues.Core;
 using UnityEngine;
 using Random = UnityEngine.Random;
@@ -25,7 +24,8 @@ namespace MisterGames.Dialogues.Components {
         
         [Header("Skip")]
         [SerializeField] private NextElementMode _nextElementMode = NextElementMode.WaitSkip;
-        [SerializeField] [Min(-1f)] private float _maxTimeAfterSkipToMoveToNext = 0.1f;
+        [SerializeField] [Min(0)] private int _maxSymbolsLeftToMoveToNext = 10;
+        [SerializeField] [Range(0f, 1f)] private float _maxPartLeftToMoveToNext = 0.1f;
         [SerializeField] [Min(-1f)] private float _skipSymbolDelay = -1f;
             
         [Header("Timings")]
@@ -58,7 +58,6 @@ namespace MisterGames.Dialogues.Components {
         private CancellationTokenSource _dialogueLaunchCts;
         private CancellationTokenSource _skipCts;
         private IActor _actor;
-        private float _lastSkipTime;
         private bool _skipRequested;
 
         void IActorComponent.OnAwake(IActor actor) {
@@ -90,14 +89,15 @@ namespace MisterGames.Dialogues.Components {
         public void NotifySkip() {
             if (!IsRunning || IsPaused) return;
 
-            _lastSkipTime = TimeSources.unscaledTime;
+            bool isNearEnd = _dialoguePrinter.TryGetLastPrintingProgress(out int printed, out int total) &&
+                             total - printed <= Mathf.Min(_maxSymbolsLeftToMoveToNext, total * _maxPartLeftToMoveToNext);
 
             AsyncExt.DisposeCts(ref _skipCts);
 
             // Skip is consumed by finishing the printing that is in progress. If there is nothing to finish,
             // it is stored to move to the next element: dialogue loop may not be waiting for skip
             // at this moment, for example while it is still exiting the print method.
-            if (!_dialoguePrinter.FinishLastPrinting(_skipSymbolDelay)) _skipRequested = true;
+            if (!_dialoguePrinter.FinishLastPrinting(_skipSymbolDelay) || isNearEnd) _skipRequested = true;
         }
 
         private bool ConsumeSkipRequest() {
@@ -250,11 +250,7 @@ namespace MisterGames.Dialogues.Components {
                     case NextElementMode.WaitSkip:
                         // Skip pressed while the element was already printed moves to the next element,
                         // even if it was pressed before the dialogue loop started to wait for it.
-                        if (ConsumeSkipRequest() ||
-                            TimeSources.unscaledTime - _lastSkipTime <= _maxTimeAfterSkipToMoveToNext)
-                        {
-                            continue;
-                        }
+                        if (ConsumeSkipRequest()) continue;
 
                         if (_skipCts == null) {
                             AsyncExt.RecreateCts(ref _skipCts);
