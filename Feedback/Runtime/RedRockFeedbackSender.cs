@@ -10,7 +10,18 @@ using Object = UnityEngine.Object;
 
 namespace MisterGames.Feedback {
 
-    internal sealed class RedRockFeedbackSender : IFeedbackSender {
+    internal sealed class RedRockFeedbackSender :
+        IFeedbackSender,
+        IFeedbackEventHandler<FeedbackLevelStartEvent>,
+        IFeedbackEventHandler<FeedbackLevelCompleteEvent>,
+        IFeedbackEventHandler<FeedbackLevelAbandonEvent>,
+        IFeedbackEventHandler<FeedbackRunStartEvent>,
+        IFeedbackEventHandler<FeedbackRunProgressEvent>,
+        IFeedbackEventHandler<FeedbackRunEndEvent>,
+        IFeedbackEventHandler<FeedbackDeathEvent>,
+        IFeedbackEventHandler<FeedbackGameReadyEvent>,
+        IFeedbackEventHandler<FeedbackScreenEvent>
+    {
 
         private const string EventName = "feedback_log";
         private const string CategoryParameter = "category";
@@ -117,6 +128,74 @@ namespace MisterGames.Feedback {
         public void RecordEvent(FeedbackEntry entry) {
             if (!IsCollecting) return;
 
+            RedRockAnalytics.Event(ToSnakeCase(entry.name), null, GetProps(entry));
+        }
+
+        void IFeedbackEventHandler<FeedbackLevelStartEvent>.Handle(FeedbackLevelStartEvent feedbackEvent, FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            RedRockAnalytics.LevelStart(feedbackEvent.Level, feedbackEvent.Attempt);
+        }
+
+        void IFeedbackEventHandler<FeedbackLevelCompleteEvent>.Handle(FeedbackLevelCompleteEvent feedbackEvent, FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            double? duration = feedbackEvent.DurationSec >= 0f ? feedbackEvent.DurationSec : null;
+
+            RedRockAnalytics.LevelComplete(feedbackEvent.Level, durationSec: duration, props: GetProps(entry));
+        }
+
+        void IFeedbackEventHandler<FeedbackLevelAbandonEvent>.Handle(FeedbackLevelAbandonEvent feedbackEvent, FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            RedRockAnalytics.LevelAbandon(feedbackEvent.Level);
+        }
+
+        void IFeedbackEventHandler<FeedbackRunStartEvent>.Handle(FeedbackRunStartEvent feedbackEvent, FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            RedRockAnalytics.RunStart(feedbackEvent.Mode, GetProps(entry));
+        }
+
+        void IFeedbackEventHandler<FeedbackRunProgressEvent>.Handle(FeedbackRunProgressEvent feedbackEvent, FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            RedRockAnalytics.RunProgress(feedbackEvent.Depth, feedbackEvent.Label);
+        }
+
+        void IFeedbackEventHandler<FeedbackRunEndEvent>.Handle(FeedbackRunEndEvent feedbackEvent, FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            RedRockAnalytics.RunEnd(GetRunResult(feedbackEvent.Result), props: GetProps(entry));
+        }
+
+        void IFeedbackEventHandler<FeedbackDeathEvent>.Handle(FeedbackDeathEvent feedbackEvent, FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            int? wave = feedbackEvent.Wave >= 0 ? feedbackEvent.Wave : null;
+            var props = GetProps(entry);
+
+            if (feedbackEvent.Position is { } position) {
+                RedRockAnalytics.Death(feedbackEvent.Cause, position, xz: true, wave: wave, props: props);
+                return;
+            }
+
+            RedRockAnalytics.Death(feedbackEvent.Cause, wave: wave, props: props);
+        }
+
+        void IFeedbackEventHandler<FeedbackGameReadyEvent>.Handle(FeedbackGameReadyEvent feedbackEvent, FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            RedRockAnalytics.GameReady();
+        }
+
+        void IFeedbackEventHandler<FeedbackScreenEvent>.Handle(FeedbackScreenEvent feedbackEvent, FeedbackEntry entry) {
+            if (!IsCollecting) return;
+
+            RedRockAnalytics.Screen(feedbackEvent.Screen);
+        }
+
+        private Dictionary<string, object> GetProps(FeedbackEntry entry) {
             _props.Clear();
 
             var parameters = entry.parameters;
@@ -128,7 +207,17 @@ namespace MisterGames.Feedback {
                 _props[ToSnakeCase(parameter.key)] = GetValue(parameter);
             }
 
-            RedRockAnalytics.Event(ToSnakeCase(entry.name), null, _props);
+            return _props;
+        }
+
+        private static string GetRunResult(FeedbackRunResult result) {
+            return result switch {
+                FeedbackRunResult.Win => RunResult.Win,
+                FeedbackRunResult.Lose => RunResult.Lose,
+                FeedbackRunResult.Quit => RunResult.Quit,
+                FeedbackRunResult.Death => RunResult.Death,
+                _ => throw new ArgumentOutOfRangeException(nameof(result), result, null),
+            };
         }
 
         private static object GetValue(FeedbackEventParam parameter) {

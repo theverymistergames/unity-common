@@ -20,6 +20,7 @@ namespace MisterGames.Feedback {
         public int dropped;
         public string name;
         public FeedbackEventParam[] parameters;
+        public FeedbackEvent feedbackEvent;
     }
 
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using MisterGames.Common.Async;
@@ -15,7 +16,6 @@ namespace MisterGames.Feedback {
     /// <summary>
     /// Collects feedback entries and records them into the backend chosen by the country of the player:
     /// the country Steam reports by the IP address is matched against the backends of <see cref="FeedbackServiceConfig"/>.
-    /// The country is remembered on the first consent, so the data of an installation stays in one backend.
     /// Nothing is collected and no backend starts collecting until one of the permissions is granted.
     ///
     /// <see cref="AppendLog"/> can be called from any thread and only puts an entry into a queue.
@@ -46,6 +46,7 @@ namespace MisterGames.Feedback {
         private const string PendingDeletionsKey = "MisterGames.Feedback.PendingDeletions";
         private const char UsedBackendsSeparator = ';';
         private const string NoBackendName = "none";
+        private const int GeoNameBufferLength = 16;
 
         private static readonly FeedbackPermission[] Categories = { FeedbackPermission.Diagnostics, FeedbackPermission.Gamedata };
 
@@ -65,6 +66,7 @@ namespace MisterGames.Feedback {
         private bool _isEnabled;
         private bool _isBackendResolved;
         private bool _isCountryOverridden;
+        private bool _isCountryFallback;
         private bool _isDeletionRequestedBeforeResolve;
         private bool _isSenderDeletionPending;
         private volatile bool _isCollectionAvailable = true;
@@ -109,6 +111,10 @@ namespace MisterGames.Feedback {
 
         public static void TrackEvent(FeedbackPermission category, string name, FeedbackEventParams parameters = null) {
             Services.Get<IFeedbackService>()?.AppendEvent(category, name, parameters);
+        }
+
+        public static void TrackEvent(FeedbackPermission category, FeedbackEvent feedbackEvent, FeedbackEventParams parameters = null) {
+            Services.Get<IFeedbackService>()?.AppendEvent(category, feedbackEvent, parameters);
         }
 
         public static bool HasDiagnosticsPermission() {
@@ -189,7 +195,19 @@ namespace MisterGames.Feedback {
         }
 
         public void AppendEvent(FeedbackPermission category, string name, FeedbackEventParams parameters) {
-            if (string.IsNullOrEmpty(name) || !CanAppend(category, out int index)) return;
+            if (string.IsNullOrEmpty(name)) return;
+
+            AppendEvent(category, name, feedbackEvent: null, parameters);
+        }
+
+        public void AppendEvent(FeedbackPermission category, FeedbackEvent feedbackEvent, FeedbackEventParams parameters) {
+            if (feedbackEvent == null) return;
+
+            AppendEvent(category, feedbackEvent.Name, feedbackEvent, parameters);
+        }
+
+        private void AppendEvent(FeedbackPermission category, string name, FeedbackEvent feedbackEvent, FeedbackEventParams parameters) {
+            if (!CanAppend(category, out int index)) return;
 
             Enqueue(index, new FeedbackEntry {
                 kind = FeedbackEntryKind.Event,
@@ -198,6 +216,7 @@ namespace MisterGames.Feedback {
                 consentVersion = _consents.GetGrantedNoticeVersion(category),
                 name = name,
                 parameters = CopyParameters(parameters),
+                feedbackEvent = feedbackEvent,
             });
         }
 
@@ -313,10 +332,6 @@ namespace MisterGames.Feedback {
             return HasPermission(FeedbackPermission.Diagnostics) || HasPermission(FeedbackPermission.Gamedata);
         }
 
-        private bool IsAnyConsentGranted() {
-            return _consents.IsGranted(FeedbackPermission.Diagnostics) || _consents.IsGranted(FeedbackPermission.Gamedata);
-        }
-
         private void OnConsentChanged(FeedbackPermission category, FeedbackConsents.Change change) {
             if (!_isEnabled) return;
 
@@ -329,10 +344,7 @@ namespace MisterGames.Feedback {
 
             if (!HasPermission(category)) ClearCategory(category);
 
-            if (_isBackendResolved) {
-                TryRememberCountry();
-                ApplyCollecting();
-            }
+            if (_isBackendResolved) ApplyCollecting();
 
             if (change.IsRevoked && _consents.IsDataDeletedOnRevoke(category)) RequestDataDeletion();
 
@@ -348,14 +360,14 @@ namespace MisterGames.Feedback {
             if (_isBackendResolved || !_isEnabled || Time.frameCount <= _initializeFrame) return;
 
             _isBackendResolved = true;
-            _country = GetCountry(out _isCountryOverridden);
+            _country = GetCountry(out _isCountryOverridden, out _isCountryFallback);
             _backend = SelectBackend(_country);
             _sender = _backend == null ? null : _backend.CreateSender(LogInfo, LogWarning);
             _isCollectionAvailable = _sender != null;
 
             if (_sender != null) _sender.OnUserIdChanged += OnSenderUserIdChanged;
 
-            LogInfo($"country [{_country ?? "unknown"}]{(_isCountryOverridden ? " (override)" : string.Empty)}, " +
+            LogInfo($"country [{_country ?? "unknown"}]{(_isCountryOverridden ? " (override)" : _isCountryFallback ? " (windows region)" : string.Empty)}, " +
                     $"backend [{(_backend == null ? NoBackendName : _backend.name)}], " +
                     $"collection is {(_isCollectionAvailable ? "available" : "not available")}.");
 
@@ -365,7 +377,6 @@ namespace MisterGames.Feedback {
                 }
             }
 
-            TryRememberCountry();
             ApplyCollecting();
             ResumePendingDeletions();
 
@@ -394,17 +405,43 @@ namespace MisterGames.Feedback {
             OnDataRequestCodesChanged.Invoke(codes);
         }
 
-        private string GetCountry(out bool isOverridden) {
+        private string GetCountry(out bool isOverridden, out bool isFallback) {
             string countryOverride = _config.CountryOverride;
             isOverridden = (Application.isEditor || Debug.isDebugBuild) && !string.IsNullOrWhiteSpace(countryOverride);
+            isFallback = false;
 
             if (isOverridden) return NormalizeCountry(countryOverride);
 
-            string remembered = PlayerPrefs.GetString(CountryKey, string.Empty);
-            if (!string.IsNullOrEmpty(remembered)) return remembered;
+            if (SteamExt.TryGetIpCountry(out string country)) return NormalizeCountry(country);
 
-            return SteamExt.TryGetIpCountry(out string country) ? NormalizeCountry(country) : null;
+            isFallback = TryGetWindowsRegion(out country);
+            return isFallback ? NormalizeCountry(country) : null;
         }
+
+        private bool TryGetWindowsRegion(out string country) {
+            country = null;
+
+#if (UNITY_STANDALONE_WIN && !UNITY_EDITOR) || UNITY_EDITOR_WIN
+            try {
+                var buffer = new char[GeoNameBufferLength];
+                int length = GetUserDefaultGeoName(buffer, buffer.Length) - 1;
+
+                if (length == 2 && char.IsLetter(buffer[0]) && char.IsLetter(buffer[1])) {
+                    country = new string(buffer, 0, length);
+                }
+            }
+            catch (Exception e) {
+                LogWarning($"can not get Windows region: {e.Message}");
+            }
+#endif
+
+            return country != null;
+        }
+
+#if (UNITY_STANDALONE_WIN && !UNITY_EDITOR) || UNITY_EDITOR_WIN
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetUserDefaultGeoName([Out] char[] geoName, int geoNameCount);
+#endif
 
         private static string NormalizeCountry(string country) {
             return country.Trim().ToUpperInvariant();
@@ -441,19 +478,6 @@ namespace MisterGames.Feedback {
 
         private static string GetBackendId(FeedbackBackend backend) {
             return backend == null ? NoBackendName : backend.Id;
-        }
-
-        private void TryRememberCountry() {
-            if (_isCountryOverridden || string.IsNullOrEmpty(_country) || !IsAnyConsentGranted() ||
-                PlayerPrefs.GetString(CountryKey, string.Empty) == _country)
-            {
-                return;
-            }
-
-            PlayerPrefs.SetString(CountryKey, _country);
-            PlayerPrefs.Save();
-
-            LogInfo($"country [{_country}] is remembered.");
         }
 
         private void ApplyCollecting() {
@@ -633,8 +657,9 @@ namespace MisterGames.Feedback {
                 var queue = _queues[i];
 
                 while (HasPermission(category) && queue.TryDequeue(out var entry)) {
-                    if (entry.kind == FeedbackEntryKind.Event) _sender.RecordEvent(entry);
-                    else _sender.Record(entry);
+                    if (entry.kind != FeedbackEntryKind.Event) _sender.Record(entry);
+                    else if (entry.feedbackEvent != null) entry.feedbackEvent.Dispatch(_sender, entry);
+                    else _sender.RecordEvent(entry);
                 }
             }
         }
