@@ -56,6 +56,8 @@ namespace MisterGames.Dialogues.Components {
             public byte version;
         }
 
+        public bool IsPreparingElement { get; private set; }
+
         private readonly List<TMP_Text> _allocatedTextFields = new();
         private readonly Dictionary<TMP_Text, ElementData> _textPrintMap = new();
         private readonly Dictionary<LocalizationKey, (TMP_Text textField, UiTextPrinter printer)> _lastPrintMap = new();
@@ -77,6 +79,8 @@ namespace MisterGames.Dialogues.Components {
             if (Services.TryGet(out ILocalizationService localizationService)) {
                 localizationService.OnLocaleChanged -= OnLocaleChanged;
             }
+
+            IsPreparingElement = false;
         }
 
         private void OnLocaleChanged(Locale locale) {
@@ -113,8 +117,12 @@ namespace MisterGames.Dialogues.Components {
                         ? customSettings.replicaParent
                         : _defaultSettings.replicaParent;
             
+                    IsPreparingElement = true;
                     textField = await CreateTextField(textPrefab, textParent);
+
                     if (cancellationToken.IsCancellationRequested) return;
+                    
+                    IsPreparingElement = false;
                     
                     break;
                 

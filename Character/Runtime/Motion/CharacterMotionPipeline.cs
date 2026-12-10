@@ -104,7 +104,7 @@ namespace MisterGames.Character.Motion {
             Rigidbody.AddForce(force, mode);
         }
 
-        public void Teleport(Vector3 position, Quaternion rotation, bool preserveVelocity = true) {
+        public void Teleport(Vector3 position, Quaternion rotation, bool preserveVelocity = true, bool alignRotation = false) {
             OnBeforeTeleport.Invoke();
             AsyncExt.RecreateCts(ref _teleportCts);
             
@@ -132,6 +132,13 @@ namespace MisterGames.Character.Motion {
             t.SetPositionAndRotation(position, flatRotDelta * oldBodyRotation);
             
             _view.HeadRotation = rotDelta * oldHeadRotation;
+
+            if (alignRotation) {
+                var forward = rotation * Vector3.forward;
+
+                _view.BodyRotation = Quaternion.LookRotation(Vector3.ProjectOnPlane(forward, up), up);
+                _view.HeadRotation = Quaternion.LookRotation(forward, up);
+            }
 
             _view.Detach();
             _view.StopLookAt();

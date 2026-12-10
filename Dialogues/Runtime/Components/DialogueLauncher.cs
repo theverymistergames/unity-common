@@ -97,7 +97,9 @@ namespace MisterGames.Dialogues.Components {
             // Skip is consumed by finishing the printing that is in progress. If there is nothing to finish,
             // it is stored to move to the next element: dialogue loop may not be waiting for skip
             // at this moment, for example while it is still exiting the print method.
-            if (!_dialoguePrinter.FinishLastPrinting(_skipSymbolDelay) || isNearEnd) _skipRequested = true;
+            if (!_dialoguePrinter.IsPreparingElement && (!_dialoguePrinter.FinishLastPrinting(_skipSymbolDelay) || isNearEnd)) {
+                _skipRequested = true;
+            }
         }
 
         private bool ConsumeSkipRequest() {

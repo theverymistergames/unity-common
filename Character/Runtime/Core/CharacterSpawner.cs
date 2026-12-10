@@ -39,7 +39,7 @@ namespace MisterGames.Character.Core {
             _hero.GameObject.SetActive(true);
 
             if (_hero.TryGetComponent(out CharacterMotionPipeline motionPipeline)) {
-                motionPipeline.Teleport(position, rotation, preserveVelocity: false);
+                motionPipeline.Teleport(position, rotation, preserveVelocity: false, alignRotation: true);
             }
         }
 
