@@ -24,7 +24,13 @@ namespace MisterGames.Logic.Libs {
         }
 
         private void OnDestroy() {
-            _groupLabel.ClearData();
+            if (!_groupLabel.TryGetData(out var data) || data == null) return;
+
+            for (int i = 0; i < _addToGroup?.Length; i++) {
+                if (_addToGroup[i] is { } obj) data.Remove(obj);
+            }
+
+            if (data.Count == 0) _groupLabel.ClearData();
         }
     }
     

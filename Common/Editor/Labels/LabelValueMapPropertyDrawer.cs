@@ -13,6 +13,8 @@ namespace MisterGames.Common.Editor.Drawers {
         private const string LabelArrayPropertyPath = "labelArray";
         private const string ValuesPropertyPath = "values";
         private const string LabelPropertyPath = "label";
+        private const string ValuePropertyPath = "value";
+        private const string HasValuePropertyPath = "_hasValue";
         
         private readonly Dictionary<int, int> _labelsBuffer = new();
         
@@ -79,12 +81,15 @@ namespace MisterGames.Common.Editor.Drawers {
                     continue;
                 }
                 
-                var labelProperty = valuesProperty.GetArrayElementAtIndex(i).FindPropertyRelative(LabelPropertyPath);
+                var elementProperty = valuesProperty.GetArrayElementAtIndex(i);
+                var labelProperty = elementProperty.FindPropertyRelative(LabelPropertyPath);
                 var labelIdProperty = labelProperty.FindPropertyRelative(nameof(LabelValue.id));
                 var labelLibProperty = labelProperty.FindPropertyRelative(nameof(LabelValue.library));
+                var hasValueProperty = elementProperty.FindPropertyRelative(ValuePropertyPath)?.FindPropertyRelative(HasValuePropertyPath);
                 
                 labelIdProperty.intValue = labelId;
                 labelLibProperty.objectReferenceValue = lib;
+                if (hasValueProperty != null) hasValueProperty.boolValue = false;
             }
             
             if (changed) {
