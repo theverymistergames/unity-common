@@ -14,12 +14,19 @@ namespace MisterGames.Input.Components {
 
     public sealed class InputKeyIcon : MonoBehaviour {
 
-        [SerializeField] private InputActionRef _inputAction;
         [SerializeField] private InputIconsTable _iconsTable;
+        [SerializeField] private InputActionRef _inputAction;
+        [SerializeField] [Min(-1)] private int _bindingIndex = -1;
+        [SerializeField] private InputOption[] _inputOptions;
         [SerializeField] private Image _image;
-        [SerializeField] [Min(-1)] private int _bindingIndexKeyboardMouse = -1;
-        [SerializeField] [Min(-1)] private int _bindingIndexGamepad = -1;
 
+        [Serializable]
+        private struct InputOption {
+            public InputDeviceType deviceType;
+            public InputActionRef inputAction;
+            public int bindingIndex;
+        }
+        
         private const string KeyboardLayout = "Keyboard";
         private const string PointerLayout = "Pointer";
         private const string GamepadLayout = "Gamepad";
@@ -48,7 +55,7 @@ namespace MisterGames.Input.Components {
                 return;
             }
 
-            var action = _inputAction.Get();
+            var action = GetInputAction(deviceService.CurrentDevice, out _);
             if (action == null ||
                 obj != action && obj != action.actionMap && obj != action.actionMap?.asset)
             {
@@ -68,8 +75,8 @@ namespace MisterGames.Input.Components {
         }
 
         private bool TryGetBinding(InputDeviceType deviceType, out InputBinding binding) {
-            var action = _inputAction.Get();
-            int bindingIndex = action == null ? -1 : GetBindingIndex(action, deviceType);
+            var action = GetInputAction(deviceType, out int preferredBindingIndex);
+            int bindingIndex = action == null ? -1 : GetBindingIndex(action, deviceType, preferredBindingIndex);
 
             binding = bindingIndex >= 0 ? action!.bindings[bindingIndex] : default;
             return bindingIndex >= 0;
@@ -88,13 +95,20 @@ namespace MisterGames.Input.Components {
 #endif
         }
 
-        private int GetBindingIndex(InputAction action, InputDeviceType deviceType) {
-            int bindingIndex = deviceType switch {
-                InputDeviceType.KeyboardMouse => _bindingIndexKeyboardMouse,
-                InputDeviceType.Gamepad => _bindingIndexGamepad,
-                _ => throw new ArgumentOutOfRangeException(nameof(deviceType), deviceType, null)
-            };
+        private InputAction GetInputAction(InputDeviceType deviceType, out int bindingIndex) {
+            for (int i = 0; i < _inputOptions?.Length; i++) {
+                ref var option = ref _inputOptions[i];
+                if (option.deviceType != deviceType) continue;
 
+                bindingIndex = option.bindingIndex;
+                return option.inputAction.Get();
+            }
+
+            bindingIndex = _bindingIndex;
+            return _inputAction.Get();
+        }
+
+        private static int GetBindingIndex(InputAction action, InputDeviceType deviceType, int bindingIndex) {
             if (bindingIndex >= 0 && bindingIndex < action.bindings.Count) return bindingIndex;
 
             var bindings = action.bindings;
