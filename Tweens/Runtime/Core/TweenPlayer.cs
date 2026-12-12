@@ -19,6 +19,7 @@ namespace MisterGames.Tweens {
         [SerializeReference] [SubclassSelector] private TTween _tween;
 
         public event ProgressCallback OnProgressUpdate = delegate { };
+        public event ProgressCallback OnProgressSet = delegate { };
         
         public TContext Context { get; set; }
         public TTween Tween { get => _tween; set => SetTween(value); }
@@ -192,8 +193,11 @@ namespace MisterGames.Tweens {
 
         private void SetProgress(float value) {
             Cancel();
+            float oldProgress = _progress;
             _progress = Mathf.Clamp01(value);
             _tween?.Play(context: default, Duration, _progress, speed: 0f).Forget();
+
+            if (!oldProgress.IsNearlyEqual(_progress)) OnProgressSet.Invoke(_progress, oldProgress);
         }
 
         private void SetSpeed(float value) {

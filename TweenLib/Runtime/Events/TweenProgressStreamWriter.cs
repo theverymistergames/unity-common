@@ -15,6 +15,7 @@ namespace MisterGames.TweenLib.Events {
         
         private void OnEnable() {
             _tweenRunner.TweenPlayer.OnProgressUpdate += OnProgressUpdate;
+            _tweenRunner.TweenPlayer.OnProgressSet += OnProgressUpdate;
 
             _progress = _tweenRunner.TweenPlayer.Progress;
             EventBus.Main?.AddStream(_eventReference, this);
@@ -24,6 +25,7 @@ namespace MisterGames.TweenLib.Events {
 
         private void OnDisable() {
             _tweenRunner.TweenPlayer.OnProgressUpdate -= OnProgressUpdate;
+            _tweenRunner.TweenPlayer.OnProgressSet -= OnProgressUpdate;
             
             EventBus.Main?.RemoveStream(_eventReference, this);
         }
