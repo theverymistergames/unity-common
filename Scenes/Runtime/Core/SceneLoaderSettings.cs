@@ -1,9 +1,9 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Cysharp.Threading.Tasks;
 using MisterGames.Common.Strings;
 using UnityEngine;
-using System.Threading.Tasks;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
@@ -65,12 +65,12 @@ namespace MisterGames.Scenes.Core {
         }
 
         private void OnValidate() {
-            UpdateScenesCacheDelayed();
+            UpdateScenesCacheDelayed().Forget();
         }
 
-        private async void UpdateScenesCacheDelayed() {
+        private async UniTaskVoid UpdateScenesCacheDelayed() {
             byte id = ++_updateCacheId;
-            await Task.Delay(UpdateCacheDelayMs);
+            await UniTask.Delay(UpdateCacheDelayMs, DelayType.Realtime);
             
             if (id != _updateCacheId) return;
             

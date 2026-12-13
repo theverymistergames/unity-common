@@ -295,6 +295,12 @@ namespace MisterGames.Scenes.Core {
                 return;
             }
 
+            if (IsLoadInProgress(sceneName, data)) {
+                await WaitLoadInProgress(sceneName, data.cts);
+                await UnloadSceneAsyncInternal(sceneName);
+                return;
+            }
+
             int id = GetNextLoadId();
 
             if (_logLevel >= LogLevel.Full) {
@@ -331,6 +337,20 @@ namespace MisterGames.Scenes.Core {
             
             _loadedScenes.Remove(sceneName);
             _loadSceneDataMap.Remove(sceneName);
+        }
+
+        private bool IsLoadInProgress(string sceneName, SceneLoadData data) {
+            return data is { isLoading: true, handle: not null, cts: { IsCancellationRequested: false } } &&
+                   !_loadedScenes.Contains(sceneName);
+        }
+
+        private async UniTask WaitLoadInProgress(string sceneName, CancellationTokenSource loadCts) {
+            while (_loadSceneDataMap.TryGetValue(sceneName, out var data) &&
+                   data.cts == loadCts &&
+                   IsLoadInProgress(sceneName, data))
+            {
+                await UniTask.Yield();
+            }
         }
 
         private async UniTask WaitAlreadyStartedLoading(string sceneName) {

@@ -11,19 +11,31 @@ namespace MisterGames.Logic.Rendering {
         private static readonly int Color = Shader.PropertyToID("_Color"); 
         
         private ParticleSystemRenderer _renderer;
+        private Material _materialRuntime;
+        private Material _trailMaterialRuntime;
         private Color _colorMain;
         private Color _colorTrail;
         private bool _hasTrails;
-        
+
         private void Awake() {
             _renderer = _particleSystem.GetComponent<ParticleSystemRenderer>();
             _hasTrails = _renderer.trailMaterial != null;
-            
-            _renderer.material = new Material(_renderer.sharedMaterial);
-            if (_hasTrails) _renderer.trailMaterial = new Material(_renderer.trailMaterial);
-            
-            _colorMain = _renderer.sharedMaterial.GetColor(Color);
-            _colorTrail = _hasTrails ? _renderer.sharedMaterial.GetColor(Color) : default;
+
+            _materialRuntime = new Material(_renderer.sharedMaterial);
+            _renderer.material = _materialRuntime;
+
+            if (_hasTrails) {
+                _trailMaterialRuntime = new Material(_renderer.trailMaterial);
+                _renderer.trailMaterial = _trailMaterialRuntime;
+            }
+
+            _colorMain = _materialRuntime.GetColor(Color);
+            _colorTrail = _hasTrails ? _trailMaterialRuntime.GetColor(Color) : default;
+        }
+
+        private void OnDestroy() {
+            Destroy(_materialRuntime);
+            if (_trailMaterialRuntime != null) Destroy(_trailMaterialRuntime);
         }
 
         private void OnEnable() {
@@ -32,9 +44,9 @@ namespace MisterGames.Logic.Rendering {
 
         public void SetAlpha(float alpha) {
             _alpha = Mathf.Clamp01(alpha);
-            
-            _renderer.material.SetColor(Color, _colorMain.WithAlpha(_alpha));
-            if (_hasTrails) _renderer.trailMaterial.SetColor(Color, _colorTrail.WithAlpha(_alpha));
+
+            _materialRuntime.SetColor(Color, _colorMain.WithAlpha(_alpha));
+            if (_hasTrails) _trailMaterialRuntime.SetColor(Color, _colorTrail.WithAlpha(_alpha));
         }
 
 #if UNITY_EDITOR

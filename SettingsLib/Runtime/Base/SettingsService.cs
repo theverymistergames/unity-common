@@ -19,6 +19,7 @@ namespace MisterGames.SettingsLib.Base {
         private readonly Dictionary<string, ISettingDesc> _settingMap = new();
         private readonly HashSet<int> _dirtySet = new();
         private readonly ISaveStorage<SaveKey> _saveStorage = new SaveStorage<SaveKey>();
+        private readonly ISaveStorage<SaveKey> _lastSavedStorage = new SaveStorage<SaveKey>();
         private ISaveStorage<SaveKey> _tempStorage;
         private HashSet<string> _tempStorageKeys;
 
@@ -51,8 +52,10 @@ namespace MisterGames.SettingsLib.Base {
             }
             
             _saveStorage.Clear();
-            _tempStorage?.Clear();
-            
+            _lastSavedStorage.Clear();
+            _tempStorage = null;
+            _tempStorageKeys = null;
+
             PlayerLoopStage.LateUpdate.Unsubscribe(this);
         }
 
@@ -72,7 +75,8 @@ namespace MisterGames.SettingsLib.Base {
             }
             
             WriteVersion();
-            
+            UpdateLastSavedStorage();
+
             foreach ((string key, var desc) in _settingMap) {
                 desc.Initialize(this, key);
                 desc.ApplySetting(this, key);
@@ -111,15 +115,17 @@ namespace MisterGames.SettingsLib.Base {
 
         public void SaveSettings() {
             ResetDirty();
+            UpdateLastSavedStorage();
             _saveSystem.SaveIntoFile(_storageId, _saveStorage);
         }
 
         public void RevertToDefaultSettings() {
             ResetDirty();
-            
+
             _saveStorage.Clear();
             WriteVersion();
             _saveSystem.DeleteFile(_storageId);
+            _lastSavedStorage.Clear();
             
             foreach ((string key, var desc) in _settingMap) {
                 desc.ClearSetting(this, key);
@@ -131,7 +137,7 @@ namespace MisterGames.SettingsLib.Base {
             ResetDirty();
             
             _saveStorage.Clear();
-            _saveSystem.GetStorage(_storageId)?.CopyTo(_saveStorage);
+            _lastSavedStorage.CopyTo(_saveStorage);
             WriteVersion();
 
             foreach ((string key, var desc) in _settingMap) {
@@ -154,16 +160,16 @@ namespace MisterGames.SettingsLib.Base {
             ResetDirty(keys);
 
             _tempStorageKeys = keys;
-            _tempStorage = _saveSystem.GetStorage(_storageId);
-            
+            _tempStorage = _lastSavedStorage;
+
             foreach (string key in keys) {
                 if (!_settingMap.TryGetValue(key, out var desc)) continue;
-                
+
+                desc.ClearSetting(this, key);
                 desc.ResaveSetting(this, key);
                 desc.ApplySetting(this, key);
             }
 
-            _tempStorage.Clear();
             _tempStorage = null;
             _tempStorageKeys = null;
         }
@@ -184,6 +190,11 @@ namespace MisterGames.SettingsLib.Base {
                     Debug.LogError($"{nameof(SettingsService)}: already contains setting with key [{key}], duplicate keys are not supported.");
                 }
             }
+        }
+
+        private void UpdateLastSavedStorage() {
+            _lastSavedStorage.Clear();
+            _saveStorage.CopyTo(_lastSavedStorage);
         }
 
         private void WriteVersion() {

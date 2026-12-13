@@ -163,24 +163,24 @@ namespace MisterGames.Common.Save {
         }
 
         public UniTask SaveIntoFile(string storageId) {
-            return _saveStorageMap.TryGetValue(storageId, out var storage) 
-                ? SaveStorageAsync(storageId, storage) 
+            return _saveStorageMap.TryGetValue(storageId, out var storage)
+                ? SaveStorageAsync(storageId, storage, notifySaveables: true)
                 : default;
         }
 
         public UniTask SaveIntoFile(string storageId, ISaveStorage source) {
-            return source == null ? default : SaveStorageAsync(storageId, source);
+            return source == null ? default : SaveStorageAsync(storageId, source, notifySaveables: true);
         }
 
         public UniTask LoadFromFile(string storageId) {
             var storage = GetOrCreateStorage(storageId);
             storage.Clear();
-            
-            return LoadStorageAsync(storageId, storage);
+
+            return LoadStorageAsync(storageId, storage, notifySaveables: true);
         }
 
         public UniTask LoadFromFile(string storageId, ISaveStorage dest) {
-            return dest == null ? default : LoadStorageAsync(storageId, dest);
+            return dest == null ? default : LoadStorageAsync(storageId, dest, notifySaveables: true);
         }
         
         public void SaveAllFiles() {
@@ -192,6 +192,8 @@ namespace MisterGames.Common.Save {
         }
 
         private async UniTask SaveAllStoragesAsync() {
+            NotifySaveAll();
+
             int count = _saveStorageMap.Count;
             var tasks = ArrayPool<UniTask>.Shared.Rent(count);
             tasks.ResetArrayElements();
@@ -199,7 +201,7 @@ namespace MisterGames.Common.Save {
             try {
                 int index = 0;
                 foreach ((string storageId, var storage) in _saveStorageMap) {
-                    tasks[index++] = SaveStorageAsync(storageId, storage);
+                    tasks[index++] = SaveStorageAsync(storageId, storage, notifySaveables: false);
                 }
 
                 await UniTask.WhenAll(tasks);
@@ -208,10 +210,12 @@ namespace MisterGames.Common.Save {
                 tasks.ResetArrayElements();
                 ArrayPool<UniTask>.Shared.Return(tasks);
             }
+
+            NotifyAfterSaveAll();
         }
-        
-        private UniTask SaveStorageAsync(string storageId, ISaveStorage source) {
-            NotifySaveAll();
+
+        private UniTask SaveStorageAsync(string storageId, ISaveStorage source, bool notifySaveables) {
+            if (notifySaveables) NotifySaveAll();
 
             Directory.CreateDirectory(_saveSystemSettings.GetFolderPath());
 
@@ -221,7 +225,7 @@ namespace MisterGames.Common.Save {
             int deleteVersion = _fileDeleteVersions.GetValueOrDefault(storageId);
             object fileLock = GetFileLock(storageId);
 
-            return EnqueueFileOperation(storageId, () => WriteStorageAsync(storageId, deleteVersion, json, filePath, bufferSize, fileLock));
+            return EnqueueFileOperation(storageId, () => WriteStorageAsync(storageId, deleteVersion, json, filePath, bufferSize, fileLock, notifySaveables));
         }
 
         private async UniTask WriteStorageAsync(
@@ -230,7 +234,8 @@ namespace MisterGames.Common.Save {
             string json,
             string filePath,
             int bufferSize,
-            object fileLock)
+            object fileLock,
+            bool notifySaveables)
         {
             if (_fileDeleteVersions.GetValueOrDefault(storageId) != deleteVersion) return;
 
@@ -247,10 +252,10 @@ namespace MisterGames.Common.Save {
                 default:
                     throw new ArgumentOutOfRangeException();
             }
-            
-            NotifyAfterSaveAll();
+
+            if (notifySaveables) NotifyAfterSaveAll();
         }
-        
+
         private async UniTask LoadAllStoragesAsync() {
             var storageFiles = GetStorageFiles();
             int count = storageFiles.Count;
@@ -264,7 +269,7 @@ namespace MisterGames.Common.Save {
                     var storage = GetOrCreateStorage(storageId);
                     storage.Clear();
 
-                    tasks[i] = LoadStorageAsync(storageId, storage);
+                    tasks[i] = LoadStorageAsync(storageId, storage, notifySaveables: false);
                 }
 
                 await UniTask.WhenAll(tasks);
@@ -273,17 +278,22 @@ namespace MisterGames.Common.Save {
                 tasks.ResetArrayElements();
                 ArrayPool<UniTask>.Shared.Return(tasks);
             }
+
+            if (count <= 0) return;
+
+            NotifyLoadAll();
+            NotifyAfterLoadAll();
         }
 
-        private UniTask LoadStorageAsync(string storageId, ISaveStorage storage) {
+        private UniTask LoadStorageAsync(string storageId, ISaveStorage storage, bool notifySaveables) {
             string filePath = _saveSystemSettings.GetFilePath(storageId);
             int bufferSize = _saveSystemSettings.bufferSize;
             object fileLock = GetFileLock(storageId);
 
-            return EnqueueFileOperation(storageId, () => ReadStorageAsync(storageId, storage, filePath, bufferSize, fileLock));
+            return EnqueueFileOperation(storageId, () => ReadStorageAsync(storageId, storage, filePath, bufferSize, fileLock, notifySaveables));
         }
 
-        private async UniTask ReadStorageAsync(string storageId, ISaveStorage storage, string filePath, int bufferSize, object fileLock) {
+        private async UniTask ReadStorageAsync(string storageId, ISaveStorage storage, string filePath, int bufferSize, object fileLock, bool notifySaveables) {
             var result = await LoadFileAsync(filePath, bufferSize, fileLock);
 
             switch (result.status) {
@@ -293,10 +303,12 @@ namespace MisterGames.Common.Save {
                             storage.SetTable(type, table);
                         }
                     }
-                    
-                    NotifyLoadAll();
-                    NotifyAfterLoadAll();
-                    
+
+                    if (notifySaveables) {
+                        NotifyLoadAll();
+                        NotifyAfterLoadAll();
+                    }
+
                     break;
                 
                 case JsonExtensions.Status.Error:

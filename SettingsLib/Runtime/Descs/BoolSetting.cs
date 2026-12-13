@@ -38,7 +38,7 @@ namespace MisterGames.SettingsLib.Descs {
         }
 
         public void ResaveSetting(ISettingsService service, string id) {
-            if (service.TryGet(id, 0, out float value)) {
+            if (service.TryGet(id, 0, out bool value)) {
                 service.Set(id, 0, value);
             }
         }
