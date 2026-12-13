@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using MisterGames.Common.Save;
 using UnityEngine;
 
 namespace MisterGames.Logic.ShadersWarmup {
@@ -34,7 +35,7 @@ namespace MisterGames.Logic.ShadersWarmup {
             _warmStageThresholdSeconds = warmStageThresholdSeconds;
 
             bool sameFingerprint = string.Equals(
-                PlayerPrefs.GetString(FingerprintPrefsKey, string.Empty),
+                AppPrefs.GetString(FingerprintPrefsKey, string.Empty),
                 fingerprint,
                 StringComparison.Ordinal);
 
@@ -117,10 +118,10 @@ namespace MisterGames.Logic.ShadersWarmup {
 
             CommitNote += $"; stored cold {FormatMs(cold)}, warm {FormatMs(warm)}";
 
-            PlayerPrefs.SetString(FingerprintPrefsKey, _fingerprint);
+            AppPrefs.SetString(FingerprintPrefsKey, _fingerprint);
             WriteSeconds(ColdStageSecondsPrefsKey, cold);
             WriteSeconds(WarmStageSecondsPrefsKey, warm);
-            PlayerPrefs.Save();
+            AppPrefs.Save();
         }
 
         public override string ToString() {
@@ -136,7 +137,7 @@ namespace MisterGames.Logic.ShadersWarmup {
         }
 
         private static float ReadSeconds(string key) {
-            string value = PlayerPrefs.GetString(key, string.Empty);
+            string value = AppPrefs.GetString(key, string.Empty);
 
             return float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float seconds)
                 ? seconds
@@ -144,8 +145,8 @@ namespace MisterGames.Logic.ShadersWarmup {
         }
 
         private static void WriteSeconds(string key, float seconds) {
-            if (seconds > 0f) PlayerPrefs.SetString(key, seconds.ToString("R", CultureInfo.InvariantCulture));
-            else PlayerPrefs.DeleteKey(key);
+            if (seconds > 0f) AppPrefs.SetString(key, seconds.ToString("R", CultureInfo.InvariantCulture));
+            else AppPrefs.DeleteKey(key);
         }
     }
 

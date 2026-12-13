@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using MisterGames.Common.Async;
+using MisterGames.Common.Save;
 using MisterGames.Common.Service;
 using MisterGames.Common.Steam;
 using MisterGames.Common.Strings;
@@ -135,7 +136,7 @@ namespace MisterGames.Feedback {
                 return;
             }
 
-            string dataPath = Application.persistentDataPath + PersistentDataPathSuffix;
+            string dataPath = AppStorage.PersistentDataPath + PersistentDataPathSuffix;
             _consents = new FeedbackConsents(config, dataPath);
 
             DeleteLegacyData(dataPath);
@@ -316,9 +317,9 @@ namespace MisterGames.Feedback {
             RequestDataDeletion();
             RemoveId(UsedBackendsKey, GetBackendId(_backend));
 
-            PlayerPrefs.DeleteKey(CountryKey);
-            PlayerPrefs.SetInt(DataDeletedKey, 1);
-            PlayerPrefs.Save();
+            AppPrefs.DeleteKey(CountryKey);
+            AppPrefs.SetInt(DataDeletedKey, 1);
+            AppPrefs.Save();
 
             NotifyDataRequestCodes();
 
@@ -335,9 +336,9 @@ namespace MisterGames.Feedback {
         private void OnConsentChanged(FeedbackPermission category, FeedbackConsents.Change change) {
             if (!_isEnabled) return;
 
-            if (change.current is { state: FeedbackPermissionState.Granted } && PlayerPrefs.HasKey(DataDeletedKey)) {
-                PlayerPrefs.DeleteKey(DataDeletedKey);
-                PlayerPrefs.Save();
+            if (change.current is { state: FeedbackPermissionState.Granted } && AppPrefs.HasKey(DataDeletedKey)) {
+                AppPrefs.DeleteKey(DataDeletedKey);
+                AppPrefs.Save();
 
                 NotifyDataRequestCodes();
             }
@@ -394,7 +395,7 @@ namespace MisterGames.Feedback {
         }
 
         private string GetCurrentDataRequestCodes() {
-            return PlayerPrefs.HasKey(DataDeletedKey) ? string.Empty : _sender?.GetUserId() ?? string.Empty;
+            return AppPrefs.HasKey(DataDeletedKey) ? string.Empty : _sender?.GetUserId() ?? string.Empty;
         }
 
         private void NotifyDataRequestCodes() {
@@ -583,7 +584,7 @@ namespace MisterGames.Feedback {
         }
 
         private static List<string> GetIds(string key) {
-            string value = PlayerPrefs.GetString(key, string.Empty);
+            string value = AppPrefs.GetString(key, string.Empty);
             return new List<string>(value.Split(UsedBackendsSeparator, StringSplitOptions.RemoveEmptyEntries));
         }
 
@@ -612,10 +613,10 @@ namespace MisterGames.Feedback {
         }
 
         private static void SaveIds(string key, List<string> ids) {
-            if (ids.Count == 0) PlayerPrefs.DeleteKey(key);
-            else PlayerPrefs.SetString(key, string.Join(UsedBackendsSeparator, ids));
+            if (ids.Count == 0) AppPrefs.DeleteKey(key);
+            else AppPrefs.SetString(key, string.Join(UsedBackendsSeparator, ids));
 
-            PlayerPrefs.Save();
+            AppPrefs.Save();
         }
 
         private void UpdateRunner() {
@@ -780,10 +781,10 @@ namespace MisterGames.Feedback {
         }
 
         private void DeleteLegacyData(string dataPath) {
-            if (PlayerPrefs.HasKey(PlayerIdKey) || PlayerPrefs.HasKey(InstallationSecretKey)) {
-                PlayerPrefs.DeleteKey(PlayerIdKey);
-                PlayerPrefs.DeleteKey(InstallationSecretKey);
-                PlayerPrefs.Save();
+            if (AppPrefs.HasKey(PlayerIdKey) || AppPrefs.HasKey(InstallationSecretKey)) {
+                AppPrefs.DeleteKey(PlayerIdKey);
+                AppPrefs.DeleteKey(InstallationSecretKey);
+                AppPrefs.Save();
             }
 
             try {

@@ -33,10 +33,10 @@ namespace MisterGames.Common.Save {
         
         public string GetPersistentDataPath() {
 #if UNITY_EDITOR
-            if (useSeparateEditorFolder) return $"{Application.persistentDataPath}_editor";
+            if (useSeparateEditorFolder) return $"{AppStorage.PersistentDataPath}_editor";
 #endif
-            
-            return Application.persistentDataPath;
+
+            return AppStorage.PersistentDataPath;
         }
     }
     

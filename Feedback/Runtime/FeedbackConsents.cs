@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using MisterGames.Common.Save;
 using UnityEngine;
 
 namespace MisterGames.Feedback {
@@ -141,11 +142,11 @@ namespace MisterGames.Feedback {
 
             var record = new Record(state, time, settings.noticeVersion, consentId);
 
-            PlayerPrefs.SetInt(settings.stateKey, (int) state);
-            PlayerPrefs.SetString(settings.stateKey + TimeKeySuffix, time);
-            PlayerPrefs.SetInt(settings.stateKey + NoticeVersionKeySuffix, settings.noticeVersion);
-            PlayerPrefs.SetString(settings.stateKey + ConsentIdKeySuffix, consentId);
-            PlayerPrefs.Save();
+            AppPrefs.SetInt(settings.stateKey, (int) state);
+            AppPrefs.SetString(settings.stateKey + TimeKeySuffix, time);
+            AppPrefs.SetInt(settings.stateKey + NoticeVersionKeySuffix, settings.noticeVersion);
+            AppPrefs.SetString(settings.stateKey + ConsentIdKeySuffix, consentId);
+            AppPrefs.Save();
 
             SetRecord(permission, record);
 
@@ -162,11 +163,11 @@ namespace MisterGames.Feedback {
             var previous = GetRecord(permission);
             var record = new Record(FeedbackPermissionState.Unknown, string.Empty, 0, string.Empty);
 
-            PlayerPrefs.DeleteKey(settings.stateKey);
-            PlayerPrefs.DeleteKey(settings.stateKey + TimeKeySuffix);
-            PlayerPrefs.DeleteKey(settings.stateKey + NoticeVersionKeySuffix);
-            PlayerPrefs.DeleteKey(settings.stateKey + ConsentIdKeySuffix);
-            PlayerPrefs.Save();
+            AppPrefs.DeleteKey(settings.stateKey);
+            AppPrefs.DeleteKey(settings.stateKey + TimeKeySuffix);
+            AppPrefs.DeleteKey(settings.stateKey + NoticeVersionKeySuffix);
+            AppPrefs.DeleteKey(settings.stateKey + ConsentIdKeySuffix);
+            AppPrefs.Save();
 
             SetRecord(permission, record);
 
@@ -185,10 +186,10 @@ namespace MisterGames.Feedback {
             var settings = GetSettings(permission);
             if (string.IsNullOrEmpty(settings.stateKey)) return null;
 
-            var state = (FeedbackPermissionState) Math.Clamp(PlayerPrefs.GetInt(settings.stateKey, 0), -1, 1);
-            string time = PlayerPrefs.GetString(settings.stateKey + TimeKeySuffix, string.Empty);
-            int noticeVersion = PlayerPrefs.GetInt(settings.stateKey + NoticeVersionKeySuffix, 0);
-            string consentId = PlayerPrefs.GetString(settings.stateKey + ConsentIdKeySuffix, string.Empty);
+            var state = (FeedbackPermissionState) Math.Clamp(AppPrefs.GetInt(settings.stateKey, 0), -1, 1);
+            string time = AppPrefs.GetString(settings.stateKey + TimeKeySuffix, string.Empty);
+            int noticeVersion = AppPrefs.GetInt(settings.stateKey + NoticeVersionKeySuffix, 0);
+            string consentId = AppPrefs.GetString(settings.stateKey + ConsentIdKeySuffix, string.Empty);
 
             bool isOutdated = state != FeedbackPermissionState.Unknown && noticeVersion < settings.noticeVersion;
             bool isGrantedWithoutPeriod = state == FeedbackPermissionState.Granted && string.IsNullOrEmpty(consentId);

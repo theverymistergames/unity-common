@@ -1,6 +1,7 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using MisterGames.Common.Attributes;
+using MisterGames.Common.Save;
 using MisterGames.Dbg.Console.Core;
 using MisterGames.Input.Actions;
 using MisterGames.Input.Core;
@@ -104,12 +105,12 @@ namespace MisterGames.Dbg.Console.Plugins {
             _dto ??= new JsonDto();
             _dto.history = _commandHistory;
             
-            PlayerPrefs.SetString(_playerPrefsId, JsonUtility.ToJson(_dto));
-            PlayerPrefs.Save();
+            AppPrefs.SetString(_playerPrefsId, JsonUtility.ToJson(_dto));
+            AppPrefs.Save();
         }
 
         private void RestoreHistoryFromPlayerPrefs() {
-            string json = PlayerPrefs.GetString(_playerPrefsId);
+            string json = AppPrefs.GetString(_playerPrefsId);
             _dto = JsonUtility.FromJson<JsonDto>(json) ?? new JsonDto();
 
             if (_dto.history == null || _dto.history.Count == 0) {
@@ -136,7 +137,7 @@ namespace MisterGames.Dbg.Console.Plugins {
             _commandHistory.Clear();
             _historyPointer = 0;
             
-            PlayerPrefs.DeleteKey(_playerPrefsId);
+            AppPrefs.DeleteKey(_playerPrefsId);
         }
 
         private void SetTextInputFieldFromHistory() {
