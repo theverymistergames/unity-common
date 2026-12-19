@@ -11,12 +11,12 @@ namespace MisterGames.Logic.Rendering {
         [SerializeField] private Object[] _enableObjects;
         [SerializeField] private Object[] _disableObjects;
         
-        private void Awake() {
+        private void OnEnable() {
             QualitySettings.activeQualityLevelChanged += OnQualityLevelChanged;
             Apply(QualitySettings.GetQualityLevel());
         }
 
-        private void OnDestroy() {
+        private void OnDisable() {
             QualitySettings.activeQualityLevelChanged -= OnQualityLevelChanged;
         }
 
