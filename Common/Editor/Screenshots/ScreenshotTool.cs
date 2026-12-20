@@ -1,8 +1,10 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Debug = UnityEngine.Debug;
 
 namespace MisterGames.Common.Editor.Screenshots {
@@ -13,7 +15,6 @@ namespace MisterGames.Common.Editor.Screenshots {
         private const string FolderName = "Screenshots";
 
         [SerializeField] private Camera _targetCamera;
-        [SerializeField] private bool _playModeScreenshot;
         [SerializeField] [Range(1, 5)] private int _resolutionMultiplier = 1;
         [SerializeField] private int _baseWidth = 2560;
         [SerializeField] private int _baseHeight = 1440;
@@ -29,13 +30,8 @@ namespace MisterGames.Common.Editor.Screenshots {
 
         [MenuItem("MisterGames/Screenshots/Take Screenshot %F12")]
         private static void TakeScreenshotHotkey() {
-            if (_instance == null) {
-                _instance = GetWindow<ScreenshotTool>(WindowTitle);
-                Debug.LogWarning($"{nameof(ScreenshotTool)}: window was not opened. Window is opened now, press Ctrl+F12 again to take a screenshot.");
-                return;
-            }
-
-            _instance.TakeScreenshot();
+            if (_instance == null) _instance = GetWindow<ScreenshotTool>(WindowTitle, false);
+            _instance.TakeScreenshot(EditorApplication.isPlaying);
         }
 
         private void OnEnable() {
@@ -47,17 +43,10 @@ namespace MisterGames.Common.Editor.Screenshots {
         }
 
         private void OnGUI() {
-            _playModeScreenshot = EditorGUILayout.Toggle("Play Mode Screenshot", _playModeScreenshot);
-
-            GUILayout.Space(10);
-
-            if (_playModeScreenshot) {
-                EditorGUILayout.HelpBox("Main Camera is used in Play Mode.", MessageType.Info);
-            }
-            else {
-                _targetCamera = (Camera) EditorGUILayout.ObjectField("Camera", _targetCamera, typeof(Camera), true);
-            }
-
+            _targetCamera = (Camera) EditorGUILayout.ObjectField(
+                new GUIContent("Scene View Camera", "Copy rendering settings from this camera or Main Camera. Use the Scene View viewpoint."),
+                _targetCamera, typeof(Camera), true
+            );
             _baseWidth = Mathf.Max(1, EditorGUILayout.IntField("Base Width", _baseWidth));
             _baseHeight = Mathf.Max(1, EditorGUILayout.IntField("Base Height", _baseHeight));
             _resolutionMultiplier = EditorGUILayout.IntSlider("Resolution Mlt.", _resolutionMultiplier, 1, 5);
@@ -66,9 +55,15 @@ namespace MisterGames.Common.Editor.Screenshots {
 
             GUILayout.Space(10);
 
-            if (GUILayout.Button("SCREENSHOT (Ctrl+F12)", GUILayout.Height(50))) {
-                TakeScreenshot();
+            if (GUILayout.Button("Scene View Screenshot", GUILayout.Height(35))) {
+                TakeScreenshot(false);
             }
+
+            if (GUILayout.Button("Game View Screenshot", GUILayout.Height(35))) {
+                TakeScreenshot(true);
+            }
+
+            EditorGUILayout.LabelField(EditorApplication.isPlaying ? "Ctrl+F12: Game View" : "Ctrl+F12: Scene View");
 
             GUILayout.Space(5);
 
@@ -78,37 +73,96 @@ namespace MisterGames.Common.Editor.Screenshots {
 
             var e = Event.current;
             if (e.type == EventType.KeyDown && e.control && e.keyCode == KeyCode.Print) {
-                TakeScreenshot();
+                TakeScreenshot(EditorApplication.isPlaying);
                 e.Use();
             }
         }
 
-        private void TakeScreenshot() {
-            if (_playModeScreenshot) {
-                if (!EditorApplication.isPlaying) {
-                    Debug.LogError($"{nameof(ScreenshotTool)}: Play Mode Screenshot works only in Play Mode.");
-                    return;
-                }
-
-                var mainCamera = Camera.main;
-                if (mainCamera == null) {
-                    Debug.LogError($"{nameof(ScreenshotTool)}: Main Camera is not found in Play Mode.");
-                    return;
-                }
-
-                CaptureScreenshot(mainCamera);
+        private void TakeScreenshot(bool gameView) {
+            if (!gameView) {
+                CaptureSceneView();
                 return;
             }
 
-            if (_targetCamera == null) {
-                Debug.LogError($"{nameof(ScreenshotTool)}: camera is not selected.");
+            var camera = Camera.main;
+            if (camera == null) {
+                Debug.LogWarning($"{nameof(ScreenshotTool)}: No active camera tagged MainCamera found.");
                 return;
             }
 
-            CaptureScreenshot(_targetCamera);
+            CaptureScreenshot(camera);
         }
 
-        private void CaptureScreenshot(Camera cam) {
+        private void CaptureSceneView() {
+            var sceneView = SceneView.lastActiveSceneView;
+            if (sceneView == null || sceneView.camera == null) {
+                Debug.LogWarning($"{nameof(ScreenshotTool)}: Open a Scene View first.");
+                return;
+            }
+
+            var view = sceneView.camera;
+            var source = _targetCamera != null ? _targetCamera : Camera.main;
+            var go = new GameObject("Screenshot Camera") { hideFlags = HideFlags.HideAndDontSave };
+            try {
+                var camera = go.AddComponent<Camera>();
+                if (source != null) camera.CopyFrom(source);
+
+                camera.enabled = false;
+                camera.cameraType = CameraType.Game;
+                go.transform.SetPositionAndRotation(view.transform.position, view.transform.rotation);
+                camera.ResetWorldToCameraMatrix();
+                camera.usePhysicalProperties = false;
+                camera.orthographic = view.orthographic;
+                camera.orthographicSize = view.orthographicSize;
+                camera.fieldOfView = view.fieldOfView;
+                camera.rect = new Rect(0, 0, 1, 1);
+                camera.aspect = (float) _baseWidth / _baseHeight;
+                camera.ResetProjectionMatrix();
+                camera.ResetCullingMatrix();
+                bool hdrp = ConfigureHdrpCamera(camera, source, view);
+                CaptureScreenshot(camera, warmupFrames: hdrp ? 2 : 0);
+            }
+            finally {
+                DestroyImmediate(go);
+            }
+        }
+
+        private static bool ConfigureHdrpCamera(Camera camera, Camera source, Camera view) {
+            // Common.Editor has no compile-time dependency on HDRP.
+            var pipeline = RenderPipelineManager.currentPipeline;
+            if (pipeline == null) return false;
+
+            const string ns = "UnityEngine.Rendering.HighDefinition.";
+            var assembly = pipeline.GetType().Assembly;
+            var dataType = assembly.GetType(ns + "HDAdditionalCameraData");
+            if (dataType == null) return false;
+
+            var data = camera.gameObject.AddComponent(dataType);
+            var settings = source != null ? source.GetComponent(dataType) : null;
+            if (settings != null) {
+                EditorUtility.CopySerialized(settings, data);
+            }
+            else {
+                // Match the Scene View volume selection without copying editor rendering flags.
+                var mask = dataType.GetField("volumeLayerMask");
+                var viewData = view.GetComponent(dataType);
+                if (viewData != null) {
+                    mask?.SetValue(data, mask.GetValue(viewData));
+                }
+                else {
+                    var fallback = assembly.GetType(ns + "HDCamera")?.GetMethod(
+                        "GetSceneViewLayerMaskFallback", BindingFlags.Static | BindingFlags.NonPublic
+                    );
+                    if (fallback?.Invoke(null, null) is int layers) mask?.SetValue(data, (LayerMask) layers);
+                    else Debug.LogWarning($"{nameof(ScreenshotTool)}: Using the default HDRP volume mask.");
+                }
+            }
+
+            dataType.GetField("hasPersistentHistory")?.SetValue(data, true);
+            return true;
+        }
+
+        private void CaptureScreenshot(Camera cam, int warmupFrames = 0) {
             int width = _baseWidth * _resolutionMultiplier;
             int height = _baseHeight * _resolutionMultiplier;
 
@@ -116,25 +170,29 @@ namespace MisterGames.Common.Editor.Screenshots {
             var prevTarget = cam.targetTexture;
             var prevActive = RenderTexture.active;
 
-            cam.targetTexture = rt;
-            cam.Render();
+            Texture2D screenshot = null;
+            try {
+                cam.targetTexture = rt;
+                // Auto exposure uses luminance measured during the preceding render.
+                for (int i = 0; i < warmupFrames; i++) cam.Render();
+                cam.Render();
 
-            RenderTexture.active = rt;
-            var screenshot = new Texture2D(width, height, TextureFormat.RGB24, false);
-            screenshot.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-            screenshot.Apply();
+                RenderTexture.active = rt;
+                screenshot = new Texture2D(width, height, TextureFormat.RGB24, false);
+                screenshot.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+                screenshot.Apply();
 
-            cam.targetTexture = prevTarget;
-            RenderTexture.active = prevActive;
-            DestroyImmediate(rt);
-
-            if (!Directory.Exists(FolderPath)) Directory.CreateDirectory(FolderPath);
-
-            string filePath = Path.Combine(FolderPath, $"screenshot_{width}x{height}_{DateTime.Now:yyyyMMdd_HHmmss}.png");
-            File.WriteAllBytes(filePath, screenshot.EncodeToPNG());
-            DestroyImmediate(screenshot);
-
-            Debug.Log($"{nameof(ScreenshotTool)}: screenshot ({width}x{height}) saved to {filePath}");
+                Directory.CreateDirectory(FolderPath);
+                string filePath = Path.Combine(FolderPath, $"screenshot_{width}x{height}_{DateTime.Now:yyyyMMdd_HHmmss_fff}.png");
+                File.WriteAllBytes(filePath, screenshot.EncodeToPNG());
+                Debug.Log($"{nameof(ScreenshotTool)}: screenshot ({width}x{height}) saved to {filePath}");
+            }
+            finally {
+                cam.targetTexture = prevTarget;
+                RenderTexture.active = prevActive;
+                DestroyImmediate(rt);
+                if (screenshot != null) DestroyImmediate(screenshot);
+            }
         }
 
         private static void OpenFolder() {
