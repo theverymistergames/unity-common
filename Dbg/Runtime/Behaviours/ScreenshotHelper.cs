@@ -1,4 +1,4 @@
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
+#if UNITY_EDITOR
 using System;
 using System.Globalization;
 using System.IO;
@@ -14,7 +14,6 @@ namespace MisterGames.Dbg.Screenshots {
     [Serializable]
     public sealed class ScreenshotHelper {
 
-        public const string FileName = "MisterGamesScreenshot.json";
         public KeyBinding key = KeyBinding.F12;
         public ShortcutModifiers modifiers = ShortcutModifiers.None;
         public Vector2Int resolution = new(2560, 1440);
@@ -39,7 +38,7 @@ namespace MisterGames.Dbg.Screenshots {
             }
 
             var control = ShortcutModifiers.Control;
-#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
+#if UNITY_EDITOR_OSX
             if ((Down(keyboard.leftCommandKey) || Down(keyboard.rightCommandKey)) != modifiers.HasFlag(ShortcutModifiers.Action)) return false;
 #else
             control |= ShortcutModifiers.Action;
@@ -67,27 +66,6 @@ namespace MisterGames.Dbg.Screenshots {
             return (name.Length == 0 ? "screenshot" : name) + ".png";
         }
 
-        public void CaptureGame(string folder) {
-            var camera = GetGameViewCamera();
-            if (camera == null) {
-                Debug.LogWarning("Screenshot: No active game camera found.");
-                return;
-            }
-            Capture(camera, folder, prefix);
-        }
-
-        private static Camera GetGameViewCamera() {
-            var camera = Camera.main;
-            if (camera != null) return camera;
-
-            foreach (var candidate in Camera.allCameras) {
-                if (candidate.cameraType != CameraType.Game || !candidate.isActiveAndEnabled) continue;
-                if (camera == null || candidate.depth > camera.depth) camera = candidate;
-            }
-
-            return camera;
-        }
-
         public void Capture(Camera cam, string folder, string prefix, int warmupFrames = 0) {
             int width = resolution.x;
             int height = resolution.y;
@@ -108,14 +86,7 @@ namespace MisterGames.Dbg.Screenshots {
                 screenshot.ReadPixels(new Rect(0, 0, width, height), 0, 0);
                 screenshot.Apply();
 
-                Directory.CreateDirectory(folder);
-                string fileName = BuildFileName(prefix, DateTime.Now);
-                string filePath = Path.Combine(folder, fileName);
-                for (int i = 1; File.Exists(filePath); i++) {
-                    filePath = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(fileName)}_{i:D3}.png");
-                }
-                File.WriteAllBytes(filePath, screenshot.EncodeToPNG());
-                Debug.Log($"ScreenshotTool: screenshot ({width}x{height}) saved to {filePath}");
+                Save(screenshot, folder, prefix);
             }
             finally {
                 cam.targetTexture = prevTarget;
@@ -125,45 +96,21 @@ namespace MisterGames.Dbg.Screenshots {
             }
         }
 
+        public void Save(Texture2D screenshot, string folder, string prefix) {
+            Directory.CreateDirectory(folder);
+            string fileName = BuildFileName(prefix, DateTime.Now);
+            string filePath = Path.Combine(folder, fileName);
+            for (int i = 1; File.Exists(filePath); i++) {
+                filePath = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(fileName)}_{i:D3}.png");
+            }
+            File.WriteAllBytes(filePath, screenshot.EncodeToPNG());
+            Debug.Log($"ScreenshotTool: screenshot ({screenshot.width}x{screenshot.height}) saved to {filePath}");
+        }
+
         private static void Release(UnityEngine.Object obj) {
             if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
             else UnityEngine.Object.DestroyImmediate(obj);
         }
     }
-
-#if DEVELOPMENT_BUILD && !UNITY_EDITOR
-    public sealed class DevelopmentScreenshot : MonoBehaviour {
-
-        private ScreenshotSettings _settings;
-        private bool _pending;
-
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        private static void Initialize() {
-            var go = new GameObject("Development Screenshot");
-            DontDestroyOnLoad(go);
-            go.AddComponent<DevelopmentScreenshot>();
-        }
-
-        private void Awake() {
-            string path = Path.Combine(Application.streamingAssetsPath, ScreenshotSettings.FileName);
-            _settings = File.Exists(path)
-                ? JsonUtility.FromJson<ScreenshotSettings>(File.ReadAllText(path))
-                : new ScreenshotSettings();
-        }
-
-        private void OnEnable() => InputSystem.onEvent += OnInput;
-        private void OnDisable() => InputSystem.onEvent -= OnInput;
-
-        private void OnInput(InputEventPtr evt, InputDevice device) {
-            if (!_pending && _settings.Matches(evt, device)) _pending = true;
-        }
-
-        private void LateUpdate() {
-            if (!_pending) return;
-            _pending = false;
-            _settings.CaptureGame(Path.Combine(Application.persistentDataPath, "Screenshots"));
-        }
-    }
-#endif
 }
 #endif

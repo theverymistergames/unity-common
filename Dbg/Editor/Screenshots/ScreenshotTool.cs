@@ -2,11 +2,11 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Threading;
 using MisterGames.Common.Data;
 using MisterGames.Dbg.Screenshots;
 using MisterGames.Input.Bindings;
 using UnityEditor;
-using UnityEditor.Build;
 using UnityEditorInternal;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -54,6 +54,7 @@ namespace MisterGames.Common.Editor.Screenshots {
 
         private static readonly ScreenshotHelper Hotkey = new();
         private static bool _pending;
+        private static bool _capturing;
 
         [InitializeOnLoadMethod]
         private static void InitializeHotkey() {
@@ -83,13 +84,6 @@ namespace MisterGames.Common.Editor.Screenshots {
                 try { tool.TakeScreenshot(EditorApplication.isPlaying); }
                 finally { DestroyImmediate(tool); }
             }
-        }
-
-        internal static ScreenshotHelper ReadSettings() {
-            if (_instance != null) return _instance.Settings;
-            var tool = CreateInstance<ScreenshotTool>();
-            try { return tool.Settings; }
-            finally { DestroyImmediate(tool); }
         }
 
         private ScreenshotHelper Settings => new() {
@@ -169,7 +163,6 @@ namespace MisterGames.Common.Editor.Screenshots {
                 EditorPrefs.SetInt(PrefKey + "Modifiers", (int) Hotkey.modifiers);
             }
             EditorGUILayout.LabelField("Hotkey target", EditorApplication.isPlaying ? "Game View" : "Scene View");
-            EditorGUILayout.HelpBox("Development builds use this hotkey and Game View settings. Files go to persistentDataPath/Screenshots.", MessageType.Info);
         }
 
         private static string AspectRatio(Vector2Int size) {
@@ -236,8 +229,122 @@ namespace MisterGames.Common.Editor.Screenshots {
         }
 
         private void TakeScreenshot(bool gameView) {
-            if (gameView) Settings.CaptureGame(_folderPath);
-            else CaptureSceneView();
+            if (!gameView) {
+                CaptureSceneView();
+                return;
+            }
+
+            if (_capturing) return;
+            var settings = Settings;
+            string folder = _folderPath;
+            _capturing = true;
+            EditorApplication.delayCall += () => CaptureGameView(settings, folder);
+        }
+
+        private static async void CaptureGameView(ScreenshotHelper settings, string folder) {
+            Texture2D screenshot = null;
+            try {
+                var assembly = typeof(EditorWindow).Assembly;
+                var viewType = assembly.GetType("UnityEditor.PlayModeView", true);
+                var view = (EditorWindow) viewType.GetMethod("GetMainPlayModeView", BindingFlags.Static | BindingFlags.NonPublic)
+                    .Invoke(null, null);
+                if (view == null || view.GetType().Name != "GameView") {
+                    Debug.LogWarning("ScreenshotTool: Open a Game View first.");
+                    return;
+                }
+
+                var target = viewType.GetProperty("targetSize", BindingFlags.Instance | BindingFlags.NonPublic);
+                var previous = (Vector2) target.GetValue(view);
+                var size = settings.resolution;
+                try {
+                    target.SetValue(view, (Vector2) size);
+                    if (EditorApplication.isPlaying && !EditorApplication.isPaused) {
+                        screenshot = await CapturePlayingView(view, size);
+                    }
+                    else {
+                        int display = (int) viewType.GetProperty("targetDisplay").GetValue(view);
+                        screenshot = RenderGameView(size, display);
+                    }
+                }
+                finally {
+                    if (view != null) {
+                        target.SetValue(view, previous);
+                        view.Repaint();
+                    }
+                }
+
+                if (screenshot.width != size.x || screenshot.height != size.y) {
+                    Debug.LogError($"ScreenshotTool: expected {size}, received {screenshot.width}x{screenshot.height}.");
+                    return;
+                }
+                settings.Save(screenshot, folder, settings.prefix);
+            }
+            catch (OperationCanceledException) {
+                Debug.LogWarning("ScreenshotTool: Game View capture interrupted.");
+            }
+            finally {
+                if (screenshot != null) DestroyImmediate(screenshot);
+                _capturing = false;
+            }
+        }
+
+        private static async Awaitable<Texture2D> CapturePlayingView(EditorWindow view, Vector2Int size) {
+            var assembly = typeof(EditorWindow).Assembly;
+            var sizesType = assembly.GetType("UnityEditor.GameViewSizes", true);
+            var sizes = sizesType.BaseType.GetProperty("instance").GetValue(null);
+            var group = sizesType.GetProperty("currentGroup").GetValue(sizes);
+            var groupType = group.GetType();
+            var selection = view.GetType().GetProperty("selectedSizeIndex");
+            int original = (int) selection.GetValue(view);
+            int index = (int) groupType.GetMethod("GetTotalCount").Invoke(group, null);
+            var fixedSize = Enum.Parse(assembly.GetType("UnityEditor.GameViewSizeType", true), "FixedResolution");
+            var preset = Activator.CreateInstance(assembly.GetType("UnityEditor.GameViewSize", true),
+                fixedSize, size.x, size.y, WindowTitle);
+            using var cancellation = new CancellationTokenSource();
+            void OnPause(PauseState state) {
+                if (state == PauseState.Paused) cancellation.Cancel();
+            }
+            void OnPlayMode(PlayModeStateChange state) {
+                if (state == PlayModeStateChange.ExitingPlayMode) cancellation.Cancel();
+            }
+
+            groupType.GetMethod("AddCustomSize").Invoke(group, new[] { preset });
+            try {
+                selection.SetValue(view, index);
+                EditorApplication.pauseStateChanged += OnPause;
+                EditorApplication.playModeStateChanged += OnPlayMode;
+                AssemblyReloadEvents.beforeAssemblyReload += cancellation.Cancel;
+                view.Repaint();
+                await Awaitable.EndOfFrameAsync(cancellation.Token);
+                return ScreenCapture.CaptureScreenshotAsTexture();
+            }
+            finally {
+                EditorApplication.pauseStateChanged -= OnPause;
+                EditorApplication.playModeStateChanged -= OnPlayMode;
+                AssemblyReloadEvents.beforeAssemblyReload -= cancellation.Cancel;
+                if (view != null) selection.SetValue(view, original);
+                groupType.GetMethod("RemoveCustomSize").Invoke(group, new object[] { index });
+            }
+        }
+
+        private static Texture2D RenderGameView(Vector2Int size, int display) {
+            var render = typeof(EditorGUIUtility).GetMethod("RenderPlayModeViewCamerasInternal",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            var previous = RenderTexture.active;
+            var rt = RenderTexture.GetTemporary(size.x, size.y, 24);
+            try {
+                Canvas.ForceUpdateCanvases();
+                render.Invoke(null, new object[] { rt, display, Vector2.zero, false, true });
+                RenderTexture.active = rt;
+                var texture = new Texture2D(size.x, size.y, TextureFormat.RGB24, false);
+                texture.ReadPixels(new Rect(0, 0, size.x, size.y), 0, 0);
+                texture.Apply();
+                return texture;
+            }
+            finally {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(rt);
+            }
         }
 
         private void CaptureSceneView() {
@@ -320,17 +427,6 @@ namespace MisterGames.Common.Editor.Screenshots {
 #elif UNITY_EDITOR_WIN
             Process.Start("explorer.exe", _folderPath.Replace("/", "\\"));
 #endif
-        }
-    }
-
-    internal sealed class ScreenshotBuildProcessor : BuildPlayerProcessor {
-        public override int callbackOrder => 0;
-
-        public override void PrepareForBuild(BuildPlayerContext context) {
-            if ((context.BuildPlayerOptions.options & BuildOptions.Development) == 0) return;
-            string path = Path.GetFullPath(Path.Combine("Temp", ScreenshotHelper.FileName));
-            File.WriteAllText(path, JsonUtility.ToJson(ScreenshotTool.ReadSettings(), true));
-            context.AddAdditionalPathToStreamingAssets(path, ScreenshotHelper.FileName);
         }
     }
 }
